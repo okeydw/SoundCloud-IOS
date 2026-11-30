@@ -100,7 +100,7 @@ fun GlassEqualizer(onClose: (() -> Unit)?) {
                 color = p.text,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.settingsAnchor(stringResource(Res.string.eq_preamp)).weight(1f),
             )
             Spacer(Modifier.width(8.dp))
             Text(stringResource(Res.string.eq_db, EqCurve.signed(shown)), style = GlassType.mono, color = p.text2, maxLines = 1, softWrap = false)
@@ -161,7 +161,7 @@ fun GlassEqualizer(onClose: (() -> Unit)?) {
     }
 
     Spacer(Modifier.height(18.dp))
-    Eyebrow(stringResource(Res.string.eq_preset_title), color = p.text3)
+    Eyebrow(stringResource(Res.string.eq_preset_title), modifier = Modifier.settingsAnchor(stringResource(Res.string.eq_preset_title)), color = p.text3)
     Spacer(Modifier.height(10.dp))
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         EqPresets.builtin.forEach { preset ->

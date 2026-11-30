@@ -1,3 +1,42 @@
+## [0.4.8] **A bit of this, a bit of that, and it's ready**
+[Русский](../CHANGELOG.md)
+
+> This probably should've been 0.5.0, but I've still got a few things to finish and I'm running out of time.
+
+<h1>Added </h1>
+
+- Discord can now show what you're listening to. Just remember to turn it on.
+
+- Music videos are here. Turn them on in Settings → Appearance. The clips come from our API.
+
+- Synced lyrics have two highlight modes. Light up one word at a time or the whole line at once.
+
+- Volume normalization and silence skipping. Both are in Storage, along with the crossfade length and curve.
+
+- Search for individual settings, pick an app icon from Desktop or mix your own accent colour.
+
+- YouTube downloads now save subtitles when they're available.
+
+- You can see how SoundCloud sync is going through our API in Settings → Account.
+
+<h1>Changed </h1>
+
+- Sorting by likes puts superlikes first, followed by regular likes and then everything else.
+
+- You can pin a playlist from its ⋮ menu.
+
+- Dropped the four-picture grid on playlist covers. One cover now sits in front.
+
+- The Star badge in Account changes with your subscription streak, just like on Desktop.
+
+<h1>Fixed </h1>
+
+- You can only change the local cover on playlists you own.
+
+- Fixed a startup crash when iOS couldn't find a Swift library used by Discord.
+
+---
+
 ## [0.4.7] **Albums, per-track presets and a waveform in the widget**
 [Русский](../CHANGELOG.md)
 
@@ -46,8 +85,6 @@
 - Imports from Spotify, YouTube and Yandex Music now have their own section in Settings
 
 <h1>Fixed </h1>
-
-- Build 15 fixes a crash when opening the app on iPhone
 
 - Fixed downloaded HLS tracks freezing when you seek
 

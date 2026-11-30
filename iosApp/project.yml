@@ -5,7 +5,7 @@ options:
   createIntermediateGroups: true
 settings:
   base:
-    MARKETING_VERSION: "0.4.7"
+    MARKETING_VERSION: "0.4.8"
     CURRENT_PROJECT_VERSION: "15"
 targets:
   SoundCloud:
@@ -17,6 +17,9 @@ targets:
     dependencies:
       - target: SoundCloudWidget
         embed: true
+    configFiles:
+      Debug: Discord.xcconfig
+      Release: Discord.xcconfig
     scheme: {}
     info:
       path: SoundCloud/Info.plist
@@ -42,19 +45,33 @@ targets:
         CADisableMinimumFrameDurationOnPhone: true
         ITSAppUsesNonExemptEncryption: false
         NSCameraUsageDescription: The camera is used to scan sign-in QR codes.
+        LSApplicationQueriesSchemes:
+          - discord
         CFBundleURLTypes:
           - CFBundleURLName: com.scd.ios
             CFBundleURLSchemes:
               - scd
+          - CFBundleURLName: com.scd.ios.discord
+            CFBundleURLSchemes:
+              - discord-1576476045782028410
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.scd.ios
+        SWIFT_OBJC_BRIDGING_HEADER: SoundCloud/SCDDiscord.h
+        CLANG_CXX_LANGUAGE_STANDARD: c++17
+        CLANG_ENABLE_OBJC_ARC: YES
+        DISCORD_SLICE[sdk=iphoneos*]: ios-arm64
+        DISCORD_SLICE[sdk=iphonesimulator*]: ios-arm64-simulator
         CODE_SIGN_ENTITLEMENTS: SoundCloud.entitlements
         PRODUCT_NAME: SoundCloud
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: "Blue Orange"
+        ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: "Blue Orange ember mono glass dusk wave porcelain sakura vinyl aurora neon moon holo paper pixel jelly gold phones cat synthwave cassette classic"
         TARGETED_DEVICE_FAMILY: "1,2"
         SWIFT_VERSION: "5.0"
+        LD_RUNPATH_SEARCH_PATHS:
+          - $(inherited)
+          - /usr/lib/swift
+          - "@executable_path/Frameworks"
         ENABLE_BITCODE: NO
         ENABLE_USER_SCRIPT_SANDBOXING: NO
         CODE_SIGNING_ALLOWED: NO
@@ -62,9 +79,11 @@ targets:
         CODE_SIGN_IDENTITY: ""
         FRAMEWORK_SEARCH_PATHS:
           - $(inherited)
+          - $(SRCROOT)/../vendor/discord-social-sdk/discord_partner_sdk.xcframework/$(DISCORD_SLICE)
           - $(SRCROOT)/../ui/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)
         OTHER_LDFLAGS:
           - $(inherited)
+          - $(SCD_DISCORD_LDFLAGS)
           - -framework
           - SoundCloudUi
           - -framework
@@ -80,6 +99,22 @@ targets:
           - -framework
           - Metal
           - -lc++
+    postBuildScripts:
+      - name: Embed Discord Social SDK
+        basedOnDependencyAnalysis: false
+        script: |
+          set -eu
+          source="$SRCROOT/../vendor/discord-social-sdk/discord_partner_sdk.xcframework/$DISCORD_SLICE/discord_partner_sdk.framework"
+          target="$TARGET_BUILD_DIR/$FRAMEWORKS_FOLDER_PATH"
+          if [ -d "$source" ]; then
+            mkdir -p "$target/discord_partner_sdk.framework"
+            rsync -a --exclude Headers --exclude Modules "$source/" "$target/discord_partner_sdk.framework/"
+            cp "$SRCROOT/../vendor/discord-social-sdk/License-Notices.txt" "$target/discord_partner_sdk.framework/License-Notices.txt"
+            chmod +x "$target/discord_partner_sdk.framework/discord_partner_sdk"
+            if [ -n "${EXPANDED_CODE_SIGN_IDENTITY:-}" ]; then
+              codesign --force --sign "$EXPANDED_CODE_SIGN_IDENTITY" "$target/discord_partner_sdk.framework"
+            fi
+          fi
     preBuildScripts:
       - name: Build Kotlin framework
         basedOnDependencyAnalysis: false

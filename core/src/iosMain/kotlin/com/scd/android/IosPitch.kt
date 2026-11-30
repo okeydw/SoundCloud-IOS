@@ -8,10 +8,10 @@ import platform.posix.memset
 import kotlin.math.ceil
 import kotlin.concurrent.Volatile
 
-@OptIn(ExperimentalForeignApi::class)
-internal object IosPitch {
-    @Volatile var cents = 0f
+internal class IosPitch(cents: Float) {
+    @Volatile var cents = cents
     @Volatile var failure = 0
+    var reported = false
 }
 
 @OptIn(ExperimentalForeignApi::class)
@@ -19,6 +19,7 @@ internal class IosPitchUnit private constructor(
     private val tap: MTAudioProcessingTapRef,
     private val format: CPointer<AudioStreamBasicDescription>,
     private val maxFrames: Int,
+    private val request: IosPitch,
 ) {
     private val arena = Arena()
     private var unit: AudioUnit? = null
@@ -45,15 +46,15 @@ internal class IosPitchUnit private constructor(
     private var disposed = false
 
     companion object {
-        fun create(tap: MTAudioProcessingTapRef, format: CPointer<AudioStreamBasicDescription>, maxFrames: Long): IosPitchUnit? {
+        fun create(tap: MTAudioProcessingTapRef, format: CPointer<AudioStreamBasicDescription>, maxFrames: Long, request: IosPitch): IosPitchUnit? {
             if (maxFrames !in 1L..65_536L || format.pointed.mChannelsPerFrame !in 1u..8u) return null
-            val pitch = IosPitchUnit(tap, format, maxFrames.toInt())
+            val pitch = IosPitchUnit(tap, format, maxFrames.toInt(), request)
             return try {
                 pitch.initialize()
                 pitch
             } catch (_: Exception) {
                 pitch.dispose()
-                IosPitch.failure = -1
+                request.failure = -1
                 null
             }
         }
@@ -87,7 +88,7 @@ internal class IosPitchUnit private constructor(
         maximum.value = maxFrames.toUInt()
         check(AudioUnitSetProperty(unit, kAudioUnitProperty_MaximumFramesPerSlice, kAudioUnitScope_Global, 0u, maximum.ptr, sizeOf<UIntVar>().toUInt()))
         check(AudioUnitSetParameter(unit, kNewTimePitchParam_Rate, kAudioUnitScope_Global, 0u, 1f, 0u))
-        check(AudioUnitSetParameter(unit, kNewTimePitchParam_Pitch, kAudioUnitScope_Global, 0u, IosPitch.cents, 0u))
+        check(AudioUnitSetParameter(unit, kNewTimePitchParam_Pitch, kAudioUnitScope_Global, 0u, request.cents, 0u))
         check(AudioUnitInitialize(unit))
         val seconds = alloc<DoubleVar>()
         val size = alloc<UIntVar>()
@@ -162,7 +163,7 @@ internal class IosPitchUnit private constructor(
     fun process(frames: Int, flags: UInt, list: CPointer<AudioBufferList>, framesOut: CPointer<LongVar>, flagsOut: CPointer<UIntVar>?) {
         check(!disposed && frames in 1..maxFrames)
         if (flags and kMTAudioProcessingTapFlag_StartOfStream != 0u) reset()
-        val cents = IosPitch.cents
+        val cents = request.cents
         if (cents != appliedCents) {
             check(AudioUnitSetParameter(unit, kNewTimePitchParam_Pitch, kAudioUnitScope_Global, 0u, cents, 0u))
             appliedCents = cents

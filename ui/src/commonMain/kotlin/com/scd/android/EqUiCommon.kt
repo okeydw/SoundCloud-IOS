@@ -3,6 +3,7 @@ package com.scd.android
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
@@ -71,12 +72,19 @@ fun CappedFontScale(max: Float = 1.15f, content: @Composable () -> Unit) {
 
 @Composable
 fun TrackEqBinding() {
-    val urn = NowPlaying.urn ?: return
-    if (Prefs.carEqBackup() != null) return
-    val saved = Prefs.trackEqSaved
+    val controller = LocalController.current
+    val urn = NowPlaying.urn
+    val hasTrack = urn != null && controller != null
+    LaunchedEffect(controller, urn) {
+        if (hasTrack && controller?.currentUrn == urn) Prefs.activateTrackEq(urn)
+    }
+    val saved = hasTrack && Prefs.eqTrack == urn && Prefs.trackEqSaved
     androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxWidth(), contentAlignment = androidx.compose.ui.Alignment.Center) {
-        TrackPresetButton(stringResource(if (saved) Res.string.eq_track_saved else Res.string.eq_track_save), saved) {
-            Prefs.bindTrackEq(urn, !saved)
+        TrackPresetButton(stringResource(if (saved) Res.string.eq_track_saved else Res.string.eq_track_save), saved, enabled = hasTrack) {
+            if (urn != null && controller?.currentUrn == urn && !saved) {
+                Prefs.activateTrackEq(urn)
+                Prefs.bindTrackEq(urn, true)
+            }
         }
     }
 }

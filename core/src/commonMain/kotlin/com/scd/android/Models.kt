@@ -45,6 +45,7 @@ data class Track(
     val release_date: String? = null,
     val created_at: String? = null,
     val publisher_metadata: TrackPublisher? = null,
+    val videos: List<TrackVideo>? = null,
 ) {
     val catalogArtist: EnrichmentArtist? get() = enrichment?.primary_artist?.takeIf { it.id.isNotBlank() }
 
@@ -56,6 +57,27 @@ data class Track(
             monetization_model == "SUB_HIGH_TIER"
 
     val unavailable: Boolean get() = access == "blocked"
+}
+
+@Serializable
+data class TrackVideo(
+    val kind: String = "",
+    val url: String = "",
+    val offsetMs: Long = 0,
+    val loop: Boolean = false,
+) {
+    val available: Boolean get() = kind in VideoCovers.kinds && storageVideo.matches(url)
+
+    fun sources(): List<String> {
+        val match = storageVideo.matchEntire(url) ?: return emptyList()
+        val service = match.groupValues[1]
+        val path = "/video/" + match.groupValues[2]
+        return (listOf(url) + Endpoints.serviceHosts(service).map { it + path }).distinct()
+    }
+
+    companion object {
+        private val storageVideo = Regex("""https://(storage(?:-star)?)(?:\.r\d{1,2}\.relay)?\.scnative\.(?:dev|space)/video/([A-Za-z0-9_-][A-Za-z0-9._-]*)""")
+    }
 }
 
 @Serializable
@@ -115,6 +137,7 @@ data class Playlist(
     val kind: String? = null,
     val sharing: String? = null,
     val last_modified: String? = null,
+    val permalink_url: String? = null,
 ) {
     val isAlbum: Boolean
         get() = kind == "album" || kind == "ep" || kind == "single" || kind == "compilation"
@@ -208,9 +231,11 @@ data class LyricsResponse(
     val source: String? = null,
     val language: String? = null,
     val status: String? = null,
+    val syncedWords: String? = null,
+    val own: Boolean = false,
 )
 
-data class LyricLine(val timeMs: Long, val text: String)
+data class LyricLine(val timeMs: Long, val text: String, val words: List<LyricWord> = emptyList())
 
 @Serializable
 data class VibeSearchResponse(
@@ -232,7 +257,7 @@ fun parseLrc(lrc: String): List<LyricLine> {
                 fraction.padEnd(3, '0').toLong() - offset).coerceAtLeast(0)
             rest = rest.substring(match.value.length).trimStart()
         }
-        times.map { LyricLine(it, rest.trim()) }
+        times.map { timedLyricLine(it, rest.trim(), offset - (it - times.first())) }
     }.sortedBy { it.timeMs }.toList()
 }
 

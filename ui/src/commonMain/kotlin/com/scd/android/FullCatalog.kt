@@ -257,10 +257,24 @@ fun AlbumDetail(id: String) {
     var failed by remember(id) { mutableStateOf(false) }
     LaunchedEffect(id, Prefs.offline) { if (Prefs.offline) { failed = album == null; return@LaunchedEffect }; runCatching { Api.catalogAlbum(id) }.onSuccess { album = it }.onFailure { failed = true } }
     val al = album
-    val tracks = remember(al) { al?.tracks.orEmpty().filter { !it.urn.startsWith("wanted:") } }
+    val original = remember(al) { al?.tracks.orEmpty().filter { !it.urn.startsWith("wanted:") } }
+    val sorting = rememberTrackSort("album:$id")
+    val tracks = sorting.tracks(original)
+    val context = LocalAppContext.current
+    var menu by remember(id) { mutableStateOf(false) }
+    if (menu && al != null) GlassSheet({ menu = false }, al.title, icon = Res.drawable.ic_album) {
+        SheetAction(Res.drawable.ic_share, stringResource(Res.string.cd_share)) {
+            menu = false
+            shareText(context, collectionShareText(al.title, original))
+        }
+    }
     val aura = remember(tracks, p.accent) { auraColors(tracks, p.accent) }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = dockContentPadding()) {
-        item(key = "top") { ScreenTop(null, onBack = { nav.pop() }) }
+        item(key = "top") {
+            ScreenTop(null, onBack = { nav.pop() }) {
+                if (al != null) IconOrb(Res.drawable.ic_more_vert, stringResource(Res.string.cd_more), size = 42.dp, iconSize = 18.dp) { menu = true }
+            }
+        }
         if (al == null) {
             item(key = "wait") { if (failed) EmptyState(Res.drawable.ic_album, stringResource(Res.string.catalog_failed)) else SkeletonRows() }
             return@LazyColumn
@@ -284,10 +298,15 @@ fun AlbumDetail(id: String) {
                     }
                     Spacer(Modifier.height(10.dp))
                     AlbumActions("album:catalog:$id", al.title, al.cover_url, SavedAlbumInfo(al.type, primaryArtist = al.primary_artist, year = al.release_year),
-                        shuffled = Playback.shuffledFrom("album:$id"), shuffle = { Playback.toggleShuffle(controller, "album:$id", playable) }) { tracks }
+                        shuffled = Playback.shuffledFrom("album:$id"), shuffle = { Playback.toggleShuffle(controller, "album:$id", playable) }) { original }
                 }
             }
             Spacer(Modifier.height(14.dp))
+        }
+        if (tracks.size > 1) item(key = "track-sort") {
+            Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp), contentAlignment = Alignment.CenterEnd) {
+                TrackSortBar(sorting, playlist = true) { mode -> sorting.loadMetadata(original, mode) }
+            }
         }
         trackItems(tracks, onPlay = { t -> Playback.play(controller, tracks, t, source = "album:$id") })
         if (tracks.isEmpty()) item(key = "empty") { EmptyState(Res.drawable.ic_album, stringResource(Res.string.catalog_album_empty)) }

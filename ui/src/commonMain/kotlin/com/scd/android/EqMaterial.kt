@@ -64,13 +64,14 @@ fun EqualizerPanel() {
         Switch(checked = enabled, onCheckedChange = { EqPresets.setEnabled(it) })
     }
     Spacer(Modifier.height(8.dp))
+    TrackEqBinding()
     Column(Modifier.alpha(if (enabled) 1f else 0.55f)) {
         val auto = Prefs.eqPreamp == null
         val shown = EqPresets.shownPreamp()
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 stringResource(Res.string.eq_preamp),
-                Modifier.weight(1f),
+                Modifier.settingsAnchor(stringResource(Res.string.eq_preamp)).weight(1f),
                 style = MaterialTheme.typography.bodyMedium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -160,8 +161,8 @@ fun EqualizerPanel() {
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
         TextButton(onClick = { EqPresets.reset() }) { Text(stringResource(Res.string.color_reset), maxLines = 1) }
         TextButton(onClick = { saving = true }) { Text(stringResource(Res.string.eq_save_preset), maxLines = 1) }
-        TextButton(onClick = { importing = true }) { Text(stringResource(Res.string.eq_import), maxLines = 1) }
-        TextButton(onClick = { exporting = true }) { Text(stringResource(Res.string.eq_export), maxLines = 1) }
+        TextButton(onClick = { importing = true }) { Text(stringResource(Res.string.eq_import), modifier = Modifier.settingsAnchor(stringResource(Res.string.eq_import)), maxLines = 1) }
+        TextButton(onClick = { exporting = true }) { Text(stringResource(Res.string.eq_export), modifier = Modifier.settingsAnchor(stringResource(Res.string.eq_export)), maxLines = 1) }
         if (active != null) {
             TextButton(onClick = { EqPresets.deleteCustom(active.id) }) {
                 Text(stringResource(Res.string.eq_delete_preset), color = MaterialTheme.colorScheme.error, maxLines = 1)
@@ -220,7 +221,7 @@ private fun EqImportMaterial(onDismiss: () -> Unit) {
     }
     AppDialog(onDismiss) {
         Column(Modifier.padding(24.dp)) {
-            Text(stringResource(Res.string.eq_import), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text(stringResource(Res.string.eq_import), modifier = Modifier.settingsAnchor(stringResource(Res.string.eq_import)), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(12.dp))
             OutlinedTextField(
                 value = text,
@@ -274,7 +275,7 @@ private fun EqExportMaterial(onDismiss: () -> Unit) {
     val save = rememberEqFileSaver { ok -> status = if (ok) Res.string.eq_saved else Res.string.eq_export_failed }
     AppDialog(onDismiss) {
         Column(Modifier.padding(24.dp)) {
-            Text(stringResource(Res.string.eq_export), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text(stringResource(Res.string.eq_export), modifier = Modifier.settingsAnchor(stringResource(Res.string.eq_export)), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(12.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 FilterChip(selected = format == EqFormat.APO, onClick = { format = EqFormat.APO; status = null }, label = { Text(stringResource(Res.string.eq_format_apo), maxLines = 1) })

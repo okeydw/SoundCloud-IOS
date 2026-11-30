@@ -64,7 +64,7 @@ actual object Downloads {
             var skipped = 0
             val targets = tracks().filter { t ->
                 val q = quality(t.urn) ?: return@filter false
-                if (q.startsWith("HQ")) return@filter false
+                if (Quality.fromLabel(q).rank >= Quality.HQ.rank) return@filter false
                 if (recentlyNoHq(t.urn)) {
                     skipped++
                     return@filter false
@@ -88,13 +88,14 @@ actual object Downloads {
     }
 
     private suspend fun upgradeOne(track: Track): Boolean = withContext(Dispatchers.IO) {
-        if (track.urn in inProgress) return@withContext false
+        if (track.urn in inProgress || Quality.of(storedQuality(track.urn)).rank >= Quality.HQ.rank) return@withContext false
         val old = fileFor(track.urn)
         if (!old.exists()) return@withContext false
         ScDataSource.noteStorageQuality(track.urn, track.scdMeta?.storage_quality, overwrite = false)
         inProgress = inProgress + track.urn
         val base = baseName(track.urn)
-        val tmp = File(dir, "$base.upgrade.part")
+        val folder = old.parentFile ?: return@withContext false
+        val tmp = File(folder, "$base.upgrade.part")
         try {
             val hqSources = sequence {
                 if (ScDataSource.storageQualityOf(track.urn).equals("hq", ignoreCase = true)) {
@@ -122,8 +123,9 @@ actual object Downloads {
                 if (!AudioProbe.inspect(tmp).playable) continue
                 if (!awaitNotPlaying(track.urn)) return@withContext false
                 val ext = audioExt(tmp)
-                audioExts.forEach { File(dir, "$base.$it").delete() }
-                if (!tmp.renameTo(File(dir, "$base.$ext"))) return@withContext false
+                val target = File(folder, "$base.$ext")
+                if (!tmp.renameTo(target)) return@withContext false
+                if (old != target) old.delete()
                 rememberQuality(track.urn, "HQ")
                 qualityLabels.remove(track.urn)
                 Logs.add("download", "${track.title.take(24)}: SQ → HQ $ext @${url.substringAfter("://").substringBefore('/')}")
@@ -186,7 +188,7 @@ actual object Downloads {
 
     fun upgradeInBackground(urn: String?) {
         if (urn == null || !downloadHq || Prefs.offline || !isDownloaded(urn)) return
-        if (YouTubeImport.isYouTube(urn) || storedQuality(urn) == "HQ" || recentlyNoHq(urn)) return
+        if (YouTubeImport.isYouTube(urn) || Quality.of(storedQuality(urn)).rank >= Quality.HQ.rank || recentlyNoHq(urn)) return
         val track = synchronized(index) { index[urn] } ?: return
         if (!upgradeClaims.add(urn)) return
         AppScope.scope.launch(Dispatchers.IO) { runCatching { upgradeOne(track) } }
@@ -221,9 +223,13 @@ actual object Downloads {
             }
         }
         downloaded = synchronized(index) { index.keys.toSet() }
+        TrackVisuals.start(AppScope.scope, { playing -> NetMonitor.isOnline(context) && (playing || !Prefs.prefetchWifiOnly || !NetMonitor.isMetered(context)) },
+            { NowPlaying.track?.takeIf { NowPlaying.isPlaying } }) {
+            storeTrackVisuals(it).also { saved -> if (saved && !isDownloaded(it.urn)) MediaCache.pruneVisuals(context) }
+        }
         AppScope.scope.launch {
             val snapshot = synchronized(index) { index.keys.toList() }
-            val missing = snapshot.filter { !fileFor(it).exists() }
+            val missing = snapshot.filter { savedDirectory(it) == dir && !fileFor(it).exists() }
             if (missing.isEmpty()) return@launch
             synchronized(index) {
                 missing.forEach { index.remove(it) }
@@ -238,10 +244,22 @@ actual object Downloads {
 
     private fun baseName(urn: String) = urn.replace(Regex("[^A-Za-z0-9._-]"), "_")
 
+    private val volumePrefs by lazy { appContext.getSharedPreferences("download_volumes", Context.MODE_PRIVATE) }
+
+    private fun savedDirectory(urn: String): File {
+        val path = volumePrefs.getString("file:$urn", null) ?: return dir
+        return recordedTrackDirectory(path, appContext.packageName) ?: dir
+    }
+
+    private fun writable(folder: File): Boolean = folder == dir || runCatching {
+        android.os.Environment.getExternalStorageState(folder) == android.os.Environment.MEDIA_MOUNTED
+    }.getOrDefault(false)
+
     fun fileFor(urn: String): File {
         val base = baseName(urn)
-        return audioExts.map { File(dir, "$base.$it") }.firstOrNull { it.exists() }
-            ?: File(dir, "$base.m4a")
+        val folder = savedDirectory(urn)
+        return audioExts.asSequence().map { File(folder, "$base.$it") }.firstOrNull { it.exists() }
+            ?: File(folder, "$base.m4a")
     }
 
     private fun audioExt(file: File): String {
@@ -277,11 +295,33 @@ actual object Downloads {
         label
     }
 
+    internal fun visualCacheAudio(urn: String): File = File(File(appContext.cacheDir, "track-visuals"), baseName(urn) + ".audio")
+
+    private fun cachedCover(urn: String) = visualCacheAudio(urn).let { File(it.parentFile, it.nameWithoutExtension + ".jpg") }
+
+    internal suspend fun storeVisualArtwork(track: Track, pinned: Boolean): Boolean {
+        if (pinned) {
+            val target = artFor(track.urn)
+            if (target.isFile) return true
+            val cached = cachedCover(track.urn)
+            if (cached.isFile) return artworkLocks[track.urn.hashCode().ushr(1) % artworkLocks.size].withLock {
+                copyVisual(cached, target)
+                true
+            }
+            return saveTrackCover(track)
+        }
+        val target = cachedCover(track.urn)
+        if (artPathOrNull(track.urn) != null) return true
+        target.parentFile?.mkdirs()
+        val enriched = if (track.artwork_url.isNullOrBlank() && isScUrn(track.urn)) Api.trackByUrn(track.urn) else track
+        return artworkLocks[track.urn.hashCode().ushr(1) % artworkLocks.size].withLock { writeCover(enriched, target) }
+    }
+
     fun artFor(urn: String): File =
         File(dir, urn.replace(Regex("[^A-Za-z0-9._-]"), "_") + ".jpg")
 
     fun artPathOrNull(urn: String): String? =
-        artFor(urn).takeIf { it.exists() && it.length() > 0 }?.absolutePath
+        listOf(artFor(urn), cachedCover(urn)).firstOrNull { it.isFile && it.length() > 0 }?.absolutePath
 
     private fun truncated(file: File, expectedMs: Long, urn: String, goPlus: Boolean): Boolean {
         if (AudioProbe.tooSmall(file.length(), expectedMs)) return true
@@ -309,16 +349,23 @@ actual object Downloads {
 
     private fun candidates(track: Track): Sequence<Pair<String, String>> = sequence {
         val gp = track.goPlus
-        val hq = downloadHq
+        val wanted = QualityLadder.downloadWanted()
+        val hq = wanted != Quality.SQ
+        if (wanted == Quality.UQ) {
+            if (Quality.parse(ScDataSource.storageQualityOf(track.urn)) == Quality.UQ) {
+                ScDataSource.storageUrlsFor(track.urn).forEach { yield(it to "UQ") }
+            }
+            yield(QualityLadder.tierUrl(Api.streamUrl(track.urn, goPlus = true), Quality.UQ) to "UQ")
+        }
         val storageFirst = gp || hq
         if (storageFirst) ScDataSource.storageUrlsFor(track.urn).forEach { yield(it to "HQ") }
-        if (hq || (gp && Prefs.star)) {
-            val hqStream = Api.streamUrl(track.urn, hq = true, goPlus = true)
+        if (hq) {
+            val hqStream = QualityLadder.tierUrl(Api.streamUrl(track.urn, goPlus = true), Quality.HQ)
             yield(hqStream to "HQ")
             if (!gp) ScDataSource(Api.http).resolveViaDownload(hqStream)?.let { yield(it to "HQ?") }
         }
         val current = Endpoints.streamBase
-        val primary = Api.streamUrl(track.urn)
+        val primary = QualityLadder.tierUrl(Api.streamUrl(track.urn), Quality.SQ)
         yield(primary to "SQ")
         for (host in Endpoints.streamHosts) {
             if (host != current) yield(primary.replaceFirst(current, host) to "SQ")
@@ -394,20 +441,35 @@ actual object Downloads {
         }
     }
 
+    actual suspend fun saveTrackCover(track: Track): Boolean = withContext(Dispatchers.IO) {
+        if (artPathOrNull(track.urn) != null) return@withContext true
+        val source = if (track.artwork_url.isNullOrBlank() && isScUrn(track.urn)) {
+            try { Api.trackByUrn(track.urn) }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_: Exception) { track }
+        } else track
+        downloadArt(source)
+    }
+
+    private val artworkLocks = Array(16) { Mutex() }
+
     private suspend fun downloadArt(track: Track): Boolean = withContext(Dispatchers.IO) {
-        val target = artFor(track.urn)
-        if (target.exists() && target.length() > 0) return@withContext true
-        val raw = Api.artworkUrl(track.artwork_url, "t500x500")
-            ?: Api.artworkUrl(track.user?.avatar_url, "t500x500")
-            ?: return@withContext false
+        artworkLocks[track.urn.hashCode().ushr(1) % artworkLocks.size].withLock { writeCover(track) }
+    }
+
+    private fun writeCover(track: Track, target: File = artFor(track.urn)): Boolean {
+        val epoch = MediaCache.visualEpoch
+        if (target.exists() && target.length() > 0) return true
         val requests = buildList {
-            if (raw.contains("sndcdn.com")) {
-                val (name, value) = Api.imageProxyTarget(raw)
-                Endpoints.imageHosts.forEach { host ->
-                    add(Request.Builder().url("$host/?t=${android.net.Uri.encode(value)}").header(name, value).build())
+            for (raw in VideoCovers.thumbnails(track)) {
+                if (raw.contains("sndcdn.com")) {
+                    val (name, value) = Api.imageProxyTarget(raw)
+                    Endpoints.imageHosts.forEach { host ->
+                        add(Request.Builder().url("$host/?t=${android.net.Uri.encode(value)}").header(name, value).build())
+                    }
                 }
+                add(Request.Builder().url(raw).build())
             }
-            add(Request.Builder().url(raw).build())
         }
         val tmp = File(target.path + ".part")
         for (req in requests) {
@@ -421,10 +483,11 @@ actual object Downloads {
                     bounds.outWidth > 0
                 }
             }.getOrDefault(false)
-            if (ok && tmp.renameTo(target)) return@withContext true
+            if (target == cachedCover(track.urn) && epoch != MediaCache.visualEpoch) { tmp.delete(); return false }
+            if (ok && tmp.renameTo(target)) return true
             tmp.delete()
         }
-        false
+        return false
     }
 
     actual suspend fun backfillArt() {
@@ -455,9 +518,15 @@ actual object Downloads {
             art?.close()
             return@withContext isDownloaded(track.urn)
         }
+        val folder = savedDirectory(track.urn)
+        if (!writable(folder)) {
+            audio.close()
+            art?.close()
+            return@withContext false
+        }
         inProgress = inProgress + track.urn
         val base = baseName(track.urn)
-        val tmp = File(dir, "$base.import.part")
+        val tmp = File(folder, "$base.import.part")
         try {
             tmp.delete()
             audio.use { input -> tmp.outputStream().use { input.copyTo(it) } }
@@ -465,15 +534,16 @@ actual object Downloads {
                 tmp.delete()
                 return@withContext false
             }
-            val target = File(dir, "$base.${audioExt(tmp)}")
-            audioExts.forEach { File(dir, "$base.$it").delete() }
+            val target = File(folder, "$base.${audioExt(tmp)}")
             if (!tmp.renameTo(target)) return@withContext false
+            audioExts.map { File(folder, "$base.$it") }.filter { it != target }.forEach { it.delete() }
             art?.use { input -> runCatching { artFor(track.urn).outputStream().use { input.copyTo(it) } } }
             synchronized(index) {
                 index[track.urn] = track
                 saveIndex()
             }
             downloaded = downloaded + track.urn
+            TrackVisuals.afterAudio(track)
             finishedListeners.remove(track.urn)?.let { cb -> runCatching { cb(target) } }
             true
         } catch (_: Exception) {
@@ -494,9 +564,11 @@ actual object Downloads {
             if (isDownloaded(track.urn)) queued = queued - track.urn
             return@withContext true
         }
+        val folder = savedDirectory(track.urn)
+        if (!writable(folder)) return@withContext false
         inProgress = inProgress + track.urn
         val base = baseName(track.urn)
-        val tmp = File(dir, "$base.part")
+        val tmp = File(folder, "$base.part")
         try {
             tmp.delete()
             var picked: String? = null
@@ -523,7 +595,10 @@ actual object Downloads {
                 val ok = runCatching { fetchTo(url, tmp) { header = it } }.getOrDefault(false)
                 if (ok && !truncated(tmp, track.displayDuration, track.urn, track.goPlus) && AudioProbe.inspect(tmp).playable) {
                     picked = url
-                    quality = if (q != "SQ" && ScDataSource.sourceIsHq(url, track.urn, header)) "HQ" else "SQ"
+                    val known = if (storage) ScDataSource.storageQualityOf(track.urn) else null
+                    quality = (Quality.parse(header) ?: Quality.parse(known)
+                        ?: if (q == "UQ" && !storage) Quality.UQ
+                        else if (q != "SQ" && ScDataSource.sourceIsHq(url, track.urn, header)) Quality.HQ else Quality.SQ).badge
                     break
                 }
                 if (ok) sawTruncated = true
@@ -539,9 +614,9 @@ actual object Downloads {
                 return@withContext false
             }
             val ext = audioExt(tmp)
-            val target = File(dir, "$base.$ext")
-            audioExts.forEach { File(dir, "$base.$it").delete() }
+            val target = File(folder, "$base.$ext")
             if (!tmp.renameTo(target)) return@withContext false
+            audioExts.map { File(folder, "$base.$it") }.filter { it != target }.forEach { it.delete() }
             rememberQuality(track.urn, quality)
             Logs.add(
                 "download",
@@ -556,6 +631,7 @@ actual object Downloads {
                 saveIndex()
             }
             downloaded = downloaded + track.urn
+            TrackVisuals.afterAudio(track)
             finishedListeners.remove(track.urn)?.let { cb -> runCatching { cb(target) } }
             true
         } catch (_: Exception) {
@@ -698,18 +774,23 @@ actual object Downloads {
 
     actual suspend fun removeAll(urns: Collection<String>): Unit = withContext(Dispatchers.IO) {
         if (urns.isEmpty()) return@withContext
+        val removed = mutableSetOf<String>()
         for (urn in urns) {
+            val folder = savedDirectory(urn)
+            if (!writable(folder)) continue
             val base = baseName(urn)
-            audioExts.forEach { File(dir, "$base.$it").delete() }
-            artFor(urn).delete()
+            if ((audioExts + "video").map { File(folder, "$base.$it") }.any { it.exists() && !it.delete() }) continue
+            if (!OfflineCoverVideos.remove(File(folder, "$base.audio"))) continue
+            if (!Likes.isLiked(urn)) artFor(urn).delete()
+            removed += urn
         }
-        withContext(Dispatchers.Main) { urns.forEach { qualityLabels.remove(it) } }
-        runCatching { qualityPrefs().edit().apply { urns.forEach { remove(it) } }.apply() }
+        withContext(Dispatchers.Main) { removed.forEach { qualityLabels.remove(it) } }
+        runCatching { qualityPrefs().edit().apply { removed.forEach { remove(it) } }.apply() }
         synchronized(index) {
-            urns.forEach { index.remove(it) }
+            removed.forEach { index.remove(it) }
             saveIndex()
         }
-        downloaded = downloaded - urns.toSet()
+        downloaded = downloaded - removed
     }
 
     @SuppressLint("MissingPermission")

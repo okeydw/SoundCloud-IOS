@@ -2,7 +2,7 @@ package com.scd.android
 
 import kotlinx.io.IOException
 
-enum class HttpProfile { BASE, API, MUTATE, SLOW, PROBE, SHORT_LINK, LOGOUT, REFRESH, VOLUME, QUICK, ANON, ANON_HOME }
+enum class HttpProfile { BASE, API, MUTATE, SLOW, PROBE, SHORT_LINK, LOGOUT, REFRESH, VOLUME, QUICK, ANON, ANON_HOME, GATEWAY }
 
 class HttpBody(val bytes: ByteArray, val contentType: String?) {
     companion object {
@@ -51,7 +51,7 @@ interface HttpEngine {
     fun <T> stream(req: HttpRequest, block: (HttpStream) -> T): T
 }
 
-open class UnreachableException(message: String) : IOException(message)
+open class UnreachableException(message: String, val phase: Int? = null) : IOException(message)
 
 class ApiHttpException(val code: Int, val body: String, val retryAfterSeconds: Long? = null) : IOException("API $code: $body") {
     val serviceCode: String? get() = MobileApiContract.errorCode(body)
@@ -62,9 +62,12 @@ object Http {
 
     val ready: Boolean get() = ::engine.isInitialized
 
-    suspend fun execute(req: HttpRequest): HttpResponse = engine.execute(req)
+    suspend fun execute(req: HttpRequest): HttpResponse = MobileGateway.route(req)?.let { MobileGateway.execute(it, req) } ?: engine.execute(req)
 
-    fun <T> stream(req: HttpRequest, block: (HttpStream) -> T): T = engine.stream(req, block)
+    fun <T> stream(req: HttpRequest, block: (HttpStream) -> T): T {
+        val pro = MobileGateway.route(req) ?: return engine.stream(req, block)
+        return MobileGateway.stream(pro, req, block)
+    }
 }
 
 fun formEncode(s: String): String {

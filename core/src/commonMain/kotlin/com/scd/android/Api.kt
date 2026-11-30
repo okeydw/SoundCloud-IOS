@@ -286,7 +286,7 @@ object Api {
         return tracks to payload.cursor
     }
 
-    suspend fun lyrics(urn: String): LyricsResponse? = try {
+    suspend fun lyrics(urn: String): LyricsResponse? = if (urn.startsWith("youtube:tracks:")) YoutubeCaptions.load(urn.substringAfterLast(':')) else try {
         getJson("$API_BASE/lyrics/${enc(urn)}", LyricsResponse.serializer(), fresh = true)
     } catch (e: ApiHttpException) {
         if (e.code == 404) null else throw e
@@ -446,6 +446,9 @@ object Api {
     suspend fun likeTrack(track: Track, session: String? = sessionId) {
         mutate("POST", "/likes/tracks/${enc(track.urn)}", jsonBody(json.encodeToString(Track.serializer(), track)), session)
     }
+
+    internal suspend fun superlikes(offset: Int): SuperlikesPage =
+        getJson("$API_BASE/superlikes?limit=200&offset=$offset", SuperlikesPage.serializer(), fresh = true)
 
     suspend fun unlikeTrack(urn: String, session: String? = sessionId) {
         mutate("DELETE", "/likes/tracks/${enc(urn)}", null, session)
@@ -619,6 +622,38 @@ object Api {
 
     suspend fun unblockArtist(kind: String, id: String) {
         mutate("DELETE", "/blocked-artists/$kind/${enc(id)}", null)
+    }
+
+    suspend fun trackComments(urn: String, page: Int): LyricCommentsPage =
+        getJson(API_BASE + "/tracks/" + enc(urn) + "/comments?page=" + page + "&limit=20", LyricCommentsPage.serializer())
+
+    suspend fun lyricCandidates(query: String, duration: Long): List<LyricCandidate> =
+        getJson(API_BASE + "/lyrics/candidates?q=" + enc(query) + "&duration=" + duration.coerceAtLeast(0),
+            LyricCandidates.serializer()).candidates
+
+    suspend fun savePersonalLyrics(urn: String, text: String, candidateId: Long?): LyricsResponse {
+        val body = buildJsonObject {
+            if (candidateId != null) put("lrclibId", candidateId)
+            else put(if (parseLrc(text).any { it.text.isNotBlank() }) "syncedLrc" else "plainText", text)
+        }
+        return json.decodeFromString(LyricsResponse.serializer(), mutate("PUT", "/lyrics/" + enc(urn) + "/own", jsonBody(body.toString())))
+    }
+
+    suspend fun removePersonalLyrics(urn: String) {
+        mutate("DELETE", "/lyrics/" + enc(urn) + "/own", null)
+    }
+
+    suspend fun mobileAccess(): MobileAccess =
+        getJson(API_BASE + "/me/mobile", MobileAccess.serializer(), fresh = true)
+
+    suspend fun startMobileAccess(): MobileLink =
+        json.decodeFromString(MobileLink.serializer(), mutate("POST", "/auth/mobile/link", jsonBody("{}")))
+
+    suspend fun mobileLinkStatus(id: String): String =
+        getJson(API_BASE + "/auth/mobile/link/status?id=" + enc(id), MobileLinkStatus.serializer(), fresh = true).status
+
+    suspend fun disconnectMobileAccess() {
+        mutate("DELETE", "/auth/mobile", null)
     }
 
     suspend fun paySubscription(): PaySubscription = withContext(IoDispatcher) {
@@ -861,6 +896,9 @@ object Api {
         }
     }
 
+    suspend fun syncStatus(): AccountSyncStatus =
+        getJson("$API_BASE/me/sync", AccountSyncStatus.serializer(), fresh = true)
+
     private suspend fun <T> getJson(url: String, strategy: DeserializationStrategy<T>, fresh: Boolean = false): T =
         withContext(IoDispatcher) {
             val sid = sessionId
@@ -906,3 +944,10 @@ object Api {
 
     private fun enc(s: String) = formEncode(s)
 }
+
+
+@kotlinx.serialization.Serializable
+internal data class SuperlikesPage(val collection: List<SuperlikeEntry>, val next_href: String? = null)
+
+@kotlinx.serialization.Serializable
+internal data class SuperlikeEntry(val urn: String)

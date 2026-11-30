@@ -42,7 +42,7 @@ object IosWidgetBridge {
     private data class Snapshot(val urn: String?, val title: String, val artist: String, val playing: Boolean, val art: String?, val accent: Int, val waveUrl: String?, val offline: Boolean,
         val position: Long, val duration: Long, val rate: Float, val stamp: Long)
 
-    private fun snapshot() = Snapshot(NowPlaying.urn, PlayerHub.player?.currentTrack?.displayTitle ?: formattedTrackTitle(NowPlaying.title, NowPlaying.artist), NowPlaying.artist, NowPlaying.isPlaying, NowPlaying.artworkUri, Prefs.accent,
+    private fun snapshot() = Snapshot(NowPlaying.urn, PlayerHub.player?.currentTrack?.displayTitle ?: NowPlaying.title, NowPlaying.artist, NowPlaying.isPlaying, NowPlaying.artworkUri, Prefs.accent,
         NowPlaying.waveformUrl, Prefs.offline, NowPlaying.position, NowPlaying.duration, Prefs.playbackRate, nowMillis())
 
     @OptIn(FlowPreview::class)

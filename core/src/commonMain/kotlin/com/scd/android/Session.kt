@@ -174,7 +174,7 @@ object Startup {
             launch { runCatching { Api.subscription() }.onSuccess { Prefs.saveStar(it.premium) } }
             launch {
                 runCatching { Api.me() }.onSuccess { me ->
-                    me.urn?.takeIf { it.isNotEmpty() }?.let { Prefs.saveUserUrn(it) }
+                    me.urn?.takeIf { it.isNotEmpty() }?.let { Prefs.saveUserUrn(it); Prefs.saveProfileLink(it, me.permalink_url) }
                 }
             }
             launch {

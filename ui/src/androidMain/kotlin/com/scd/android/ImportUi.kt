@@ -136,7 +136,7 @@ private fun guideUrl(ctx: android.content.Context): String {
 private fun GuideLink(anchor: String? = null) {
     val ctx = LocalContext.current
     TextButton(onClick = { openInDefaultBrowser(ctx, guideUrl(ctx) + (anchor?.let { "#$it" } ?: "")) }) {
-        Text(stringResource(R.string.import_guide))
+        Text(stringResource(R.string.import_guide), modifier = Modifier.settingsAnchor(stringResource(R.string.import_guide)))
     }
 }
 
@@ -172,7 +172,7 @@ fun ImportSection(accounts: @Composable () -> Unit) {
         }
     }
 
-    Text(stringResource(R.string.import_link_title), fontWeight = FontWeight.Medium)
+    Text(stringResource(R.string.import_link_title), modifier = Modifier.settingsAnchor(stringResource(R.string.import_link_title)), fontWeight = FontWeight.Medium)
     Hint(stringResource(R.string.import_link_hint))
     GuideLink()
     Spacer(Modifier.height(4.dp))
@@ -252,7 +252,7 @@ fun ImportSection(accounts: @Composable () -> Unit) {
     Spacer(Modifier.height(20.dp))
     HorizontalDivider()
     Spacer(Modifier.height(12.dp))
-    Text(stringResource(R.string.import_accounts), fontWeight = FontWeight.Medium)
+    Text(stringResource(R.string.import_accounts), modifier = Modifier.settingsAnchor(stringResource(R.string.import_accounts)), fontWeight = FontWeight.Medium)
     Spacer(Modifier.height(4.dp))
     accounts()
 

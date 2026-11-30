@@ -43,15 +43,12 @@ private object IosToast {
     var serial by mutableIntStateOf(0)
 }
 
-private var root: UIViewController? = null
-
 private val player: IosPlayer by lazy { IosPlayer() }
 
 fun MainViewController(): UIViewController {
     IosCore.start()
     installUi()
     val vc = ComposeUIViewController { IosRoot() }
-    root = vc
     IosFiles.root = vc
     return vc
 }
@@ -64,10 +61,7 @@ private fun installUi() {
         IosToast.text = msg
         IosToast.serial++
     }
-    Toasts.share = { text ->
-        val sheet = UIActivityViewController(activityItems = listOf(text), applicationActivities = null)
-        root?.presentViewController(sheet, animated = true, completion = null)
-    }
+    Toasts.share = IosFiles::shareItem
     Haptics.impl = { level ->
         val style = if (level == 0) UIImpactFeedbackStyle.UIImpactFeedbackStyleLight else UIImpactFeedbackStyle.UIImpactFeedbackStyleMedium
         UIImpactFeedbackGenerator(style = style).impactOccurred()
@@ -76,6 +70,10 @@ private fun installUi() {
         UIApplication.sharedApplication.setStatusBarStyle(if (dark) UIStatusBarStyleLightContent else UIStatusBarStyleDarkContent, animated = true)
     }
     ThemeFonts.init()
+    PresencePublisher.current = {
+        player.currentTrack?.let { t -> PresenceTrack(t.urn, t.displayTitle, t.displayArtist,
+            t.permalink_url, player.isPlaying, player.positionMs, player.durationMs, Api.artworkUrl(t.artwork_url)) }
+    }
     PlayerHub.player = player
     Together.attachPlayer(player)
     Together.notify = { Toasts.show(it) }

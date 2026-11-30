@@ -190,7 +190,8 @@ fun MainScreen(controller: MediaController?, onSignOut: () -> Unit) {
         }
     }
 
-    androidx.compose.runtime.CompositionLocalProvider(LocalMediaController provides controller) {
+    val queue = remember(controller) { controller?.queue() }
+    androidx.compose.runtime.CompositionLocalProvider(LocalMediaController provides controller, LocalController provides queue) {
     Scaffold(
         containerColor = if (Prefs.backgroundImage != null || Prefs.bgColor1 != 0) Color.Transparent else MaterialTheme.colorScheme.background,
         topBar = {

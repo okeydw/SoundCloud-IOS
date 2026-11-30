@@ -23,6 +23,12 @@ object StreamFiles {
         "${caches ?: Dirs.files}/streams".also { Fs.mkdirs(it) }
     }
 
+    internal fun visualDirectory(urn: String): String = "$dir/visuals/" + base(urn)
+
+    private fun visualFiles(): List<String> = Fs.list("$dir/visuals").flatMap { folder ->
+        Fs.list(folder).filterNot { ".part" in it.substringAfterLast('/') }
+    }
+
     private fun base(urn: String) = urn.replace(Regex("[^A-Za-z0-9_-]"), "_")
 
     fun cached(urn: String): String? = exts.map { "$dir/${base(urn)}.$it" }.firstOrNull { Fs.exists(it) }
@@ -36,6 +42,7 @@ object StreamFiles {
     fun drop(urn: String) = locked(maintenance) {
         locked(lock) { validated.remove(urn) }
         ServedQuality.forget(urn)
+        Fs.delete(visualDirectory(urn))
         exts.forEach { Fs.delete("$dir/${base(urn)}.$it") }
     }
 
@@ -116,7 +123,7 @@ object StreamFiles {
     }
 
     suspend fun get(track: Track): String? {
-        readyCached(track)?.let { return it }
+        readyCached(track)?.let { TrackVisuals.afterAudio(track); return it }
         val job = locked(lock) {
             inflight.getOrPut(track.urn) {
                 AppScope.scope.async(IoDispatcher) {
@@ -133,7 +140,7 @@ object StreamFiles {
             }
         }
         return try {
-            job.await()
+            job.await()?.also { TrackVisuals.afterAudio(track) }
         } finally {
             locked(lock) { if (inflight[track.urn] === job) inflight.remove(track.urn) }
         }
@@ -288,12 +295,14 @@ object StreamFiles {
         }
     }
 
-    private fun modified(path: String): Double =
+    internal fun modified(path: String): Double =
         (NSFileManager.defaultManager.attributesOfItemAtPath(path, null)?.get(NSFileModificationDate) as? NSDate)?.timeIntervalSince1970 ?: 0.0
 
     fun cacheFiles(): List<String> = Fs.list(dir).filter { path ->
         (path.substringAfterLast('/').startsWith("soundcloud_tracks_") || path.substringAfterLast('/').startsWith("youtube_tracks_")) && exts.any { path.endsWith(".$it") }
     }
+
+    fun cacheSize(): Long = (cacheFiles() + visualFiles()).sumOf(::sizeOf)
 
     fun sizeOf(path: String): Long =
         (NSFileManager.defaultManager.attributesOfItemAtPath(path, null)?.get(NSFileSize) as? NSNumber)?.longLongValue ?: 0L
@@ -301,11 +310,11 @@ object StreamFiles {
     suspend fun trim(clear: Boolean = false) = withContext(IoDispatcher) { prune(clear) }
 
     private fun prune(clear: Boolean = false) = locked(maintenance) {
-        val files = cacheFiles().map { StreamCacheFile(it, modified(it), sizeOf(it)) }
+        val files = (cacheFiles() + visualFiles()).map { StreamCacheFile(it, modified(it), sizeOf(it)) }
         val cutoff = Prefs.cacheDays.takeIf { it > 0 }?.let { nowMillis() / 1000.0 - it * 86_400.0 }
         pruneStreamCache(files, Prefs.cacheLimit, cutoff, clear, protected = { path ->
             val key = path.substringAfterLast('/').substringBeforeLast('.')
-            key == NowPlaying.urn?.let(::base) || locked(lock) { inflight.keys.any { base(it) == key } }
+            path.substringBeforeLast('/') == NowPlaying.urn?.let(::visualDirectory) || key == NowPlaying.urn?.let(::base) || locked(lock) { inflight.keys.any { base(it) == key } }
         }, remove = Fs::delete)
     }
 }

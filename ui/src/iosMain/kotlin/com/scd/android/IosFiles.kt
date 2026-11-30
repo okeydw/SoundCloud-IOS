@@ -52,10 +52,14 @@ object IosFiles {
     }
 
     fun share(name: String, bytes: ByteArray) {
-        val vc = presenter() ?: return
         val path = NSTemporaryDirectory() + name
         Fs.writeAtomic(path, bytes)
-        val sheet = UIActivityViewController(activityItems = listOf(NSURL.fileURLWithPath(path)), applicationActivities = null)
+        shareItem(NSURL.fileURLWithPath(path))
+    }
+
+    internal fun shareItem(item: Any) {
+        val vc = presenter() ?: return
+        val sheet = UIActivityViewController(activityItems = listOf(item), applicationActivities = null)
         sheet.popoverPresentationController?.let { popover ->
             popover.sourceView = vc.view
             popover.sourceRect = vc.view.bounds.useContents { CGRectMake(size.width / 2, size.height / 2, 1.0, 1.0) }

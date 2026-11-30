@@ -45,7 +45,7 @@ import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 
-private enum class IosSec { Root, Account, Look, Equalizer, Playback, Storage, Import, Spotify, YouTube, Yandex, Auto, Network, About, Logs }
+private enum class IosSec { Root, Account, Look, Advanced, Equalizer, Playback, Storage, Links, Import, Spotify, YouTube, Yandex, Auto, Network, About, Logs, Presence }
 
 @Composable
 actual fun SettingsScreen(
@@ -57,77 +57,78 @@ actual fun SettingsScreen(
     accountExtras: @Composable () -> Unit,
 ) {
     val p = LocalGlass.current
-    var sec by remember { mutableStateOf(IosSec.Root) }
+    var sec by androidx.compose.runtime.saveable.rememberSaveable(
+        stateSaver = androidx.compose.runtime.saveable.Saver<IosSec, String>({ it.name }, { IosSec.valueOf(it) }),
+    ) { mutableStateOf(IosSec.Root) }
+    var networkFromAccount by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var showQr by remember { mutableStateOf(false) }
     if (showQr) LinkQrDialog(push = true, onDismiss = { showQr = false })
-    val back = { if (sec == IosSec.Root) onBack() else sec = when (sec) {
-        IosSec.Spotify, IosSec.YouTube, IosSec.Yandex -> IosSec.Import
-        else -> IosSec.Root
-    } }
-    val title = when (sec) {
-        IosSec.Root -> stringResource(Res.string.settings)
-        IosSec.Account -> stringResource(Res.string.tab_account)
-        IosSec.Look -> stringResource(Res.string.tab_visual)
-        IosSec.Equalizer -> stringResource(Res.string.equalizer)
-        IosSec.Playback -> stringResource(Res.string.tab_advanced)
-        IosSec.Import -> stringResource(Res.string.import_title)
-        IosSec.Spotify -> stringResource(Res.string.import_sp_title)
-        IosSec.YouTube -> stringResource(Res.string.import_yt_section)
-        IosSec.Yandex -> stringResource(Res.string.import_src_yandex)
-        IosSec.Auto -> stringResource(Res.string.car_section)
-        IosSec.Storage -> stringResource(Res.string.tab_storage)
-        IosSec.Network -> stringResource(Res.string.relay_section)
-        IosSec.About -> stringResource(Res.string.tab_about)
-        IosSec.Logs -> stringResource(Res.string.tab_logs)
-    }
-    Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars)) {
-        ScreenTop(title, onBack = back)
-        Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            when (sec) {
-                IosSec.Root -> {
-                    Panel {
-                        Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Artwork(avatar, Modifier.size(52.dp).clip(CircleShape), corner = 26.dp)
-                            Spacer(Modifier.width(14.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(username ?: "", style = GlassType.rowTitle, color = p.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                        }
-                    }
-                    Panel {
-                        IosRow(Res.drawable.ic_user, stringResource(Res.string.tab_account)) { sec = IosSec.Account }
-                        IosRow(Res.drawable.ic_music, stringResource(Res.string.tab_visual)) { sec = IosSec.Look }
-                        IosRow(Res.drawable.ic_equalizer, stringResource(Res.string.equalizer)) { sec = IosSec.Equalizer }
-                        IosRow(Res.drawable.ic_settings, stringResource(Res.string.tab_advanced)) { sec = IosSec.Playback }
-                        IosRow(Res.drawable.ic_download, stringResource(Res.string.tab_storage)) { sec = IosSec.Storage }
-                        IosRow(Res.drawable.ic_import, stringResource(Res.string.import_title)) { sec = IosSec.Import }
-                        IosRow(Res.drawable.ic_play, stringResource(Res.string.car_section)) { sec = IosSec.Auto }
-                        IosRow(Res.drawable.ic_globe, stringResource(Res.string.relay_section)) { sec = IosSec.Network }
-                        IosRow(Res.drawable.ic_history, stringResource(Res.string.tab_logs)) { sec = IosSec.Logs }
-                        IosRow(Res.drawable.ic_comment, stringResource(Res.string.tab_about)) { sec = IosSec.About }
-                    }
-                }
+    val pages = listOf(
+        SettingsPage(IosSec.Account, stringResource(Res.string.tab_account), username ?: stringResource(Res.string.account_signed_in), painterResource(Res.drawable.ic_user), 0),
+        SettingsPage(IosSec.Look, stringResource(Res.string.tab_visual), listOf(stringResource(Res.string.theme), stringResource(Res.string.background_image), stringResource(Res.string.language)).joinToString(" · "), painterResource(Res.drawable.ic_music), 0),
+        SettingsPage(IosSec.Advanced, stringResource(Res.string.tab_advanced), stringResource(Res.string.settings_advanced_sub), painterResource(Res.drawable.ic_settings), 0, IosSec.Look),
+        SettingsPage(IosSec.Playback, stringResource(Res.string.widget_small), stringResource(Res.string.stream_tags), painterResource(Res.drawable.ic_play), 1),
+        SettingsPage(IosSec.Equalizer, stringResource(Res.string.equalizer), stringResource(Res.string.eq_sub), painterResource(Res.drawable.ic_equalizer), 1),
+        SettingsPage(IosSec.Storage, stringResource(Res.string.tab_storage), stringResource(Res.string.settings_storage_sub), painterResource(Res.drawable.ic_download), 1),
+        SettingsPage(IosSec.Import, stringResource(Res.string.import_title), stringResource(Res.string.import_sub), painterResource(Res.drawable.ic_playlist_import), 1),
+        SettingsPage(IosSec.Auto, stringResource(Res.string.car_section), stringResource(Res.string.car_section_sub), painterResource(Res.drawable.ic_play), 1),
+        SettingsPage(IosSec.Network, stringResource(Res.string.relay_section), stringResource(Res.string.relay_section_sub), painterResource(Res.drawable.ic_globe), 2),
+        SettingsPage(IosSec.Links, stringResource(Res.string.tab_star), stringResource(Res.string.settings_links_sub), painterResource(Res.drawable.ic_share), 2),
+        SettingsPage(IosSec.About, stringResource(Res.string.tab_about), stringResource(Res.string.settings_system_sub), painterResource(Res.drawable.ic_settings), 2),
+        SettingsPage(IosSec.Logs, stringResource(Res.string.tab_logs), stringResource(Res.string.settings_logs_sub), painterResource(Res.drawable.ic_history), 2),
+        SettingsPage(IosSec.Presence, "Discord Rich Presence", stringResource(Res.string.presence_summary), painterResource(Res.drawable.ic_discord), 0, IosSec.Account),
+        SettingsPage(IosSec.Spotify, stringResource(Res.string.import_sp_title), "", painterResource(Res.drawable.ic_playlist_import), 1, IosSec.Import),
+        SettingsPage(IosSec.YouTube, stringResource(Res.string.import_yt_section), "", painterResource(Res.drawable.ic_playlist_import), 1, IosSec.Import),
+        SettingsPage(IosSec.Yandex, stringResource(Res.string.import_src_yandex), "", painterResource(Res.drawable.ic_playlist_import), 1, IosSec.Import),
+    )
+    SettingsDirectory(pages, IosSec.Root, sec, { networkFromAccount = false; sec = it }, features = { iosSettingsFeatures(it) }, modifier = Modifier.windowInsetsPadding(WindowInsets.systemBars),
+        bottom = 120.dp, header = { title, wide ->
+            SettingsDirectoryHeader(title, back = {
+                val parent = if (sec == IosSec.Network && networkFromAccount) IosSec.Account else pages.firstOrNull { it.id == sec }?.parent
+                if (parent != null) sec = parent else if (wide || sec == IosSec.Root) onBack() else sec = IosSec.Root
+            })
+        }) { current ->
+            when (current) {
+                IosSec.Root -> Unit
                 IosSec.Account -> {
                     Panel {
+                        if (!username.isNullOrBlank() || avatar != null) Row(Modifier.fillMaxWidth().padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Artwork(avatar, Modifier.size(44.dp).clip(CircleShape), corner = 22.dp)
+                            Column(Modifier.weight(1f)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(username.orEmpty(), style = GlassType.rowTitle, color = p.text, modifier = Modifier.weight(1f, fill = false),
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    if (Prefs.star) StarBadge()
+                                }
+                                AccountSubtitle()
+                            }
+                        }
+                        val context = LocalAppContext.current
+                        DiscordIdentity()
+                        ExtendedAccessRow { openLink(context, it) }
+                        AccountSyncHelp { openLink(context, AccountSyncStatus.GUIDE) }
+                        IosRow(Res.drawable.ic_discord, "Discord Rich Presence", stringResource(Res.string.presence_summary)) { sec = IosSec.Presence }
                         IosRow(Res.drawable.ic_share, stringResource(Res.string.link_share_title)) { showQr = true }
+                        IosRow(Res.drawable.ic_globe, stringResource(Res.string.relay_section), stringResource(Res.string.relay_section_sub)) {
+                            networkFromAccount = true
+                            sec = IosSec.Network
+                        }
+                        BlockedArtistsRow()
+                        accountExtras()
                         IosRow(Res.drawable.ic_power, stringResource(Res.string.logout)) { onLogout() }
                     }
-                    AccountOptions()
-                    accountExtras()
                 }
                 IosSec.Look -> {
                     Panel {
+                        Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 8.dp)) { visualExtras() }
                         Label(stringResource(Res.string.theme))
-                        Choice(stringResource(Res.string.theme_system), Prefs.theme == "system") { Prefs.setThemeMode("system") }
-                        Choice(stringResource(Res.string.theme_dark), Prefs.theme == "dark") { Prefs.setThemeMode("dark") }
-                        Choice(stringResource(Res.string.theme_light), Prefs.theme == "light") { Prefs.setThemeMode("light") }
-                    }
-                    Panel {
+                        Box(Modifier.padding(horizontal = 12.dp)) {
+                            SettingsScheme(listOf("system" to stringResource(Res.string.theme_system), "dark" to stringResource(Res.string.theme_dark),
+                                "light" to stringResource(Res.string.theme_light)), Prefs.theme, Prefs::setThemeMode)
+                        }
                         Label(stringResource(Res.string.accent_color))
-                        Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             AccentPalette.colors.forEach { c ->
                                 val selected = Prefs.accent == c
                                 Box(
@@ -140,11 +141,9 @@ actual fun SettingsScreen(
                                 )
                             }
                         }
-                    }
-                    Panel {
                         Label(stringResource(Res.string.background_color))
                         Row(
-                            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(14.dp),
+                            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             val options = listOf(0 to 0) + BackgroundPalette.solids.map { it to 0 }
@@ -165,15 +164,29 @@ actual fun SettingsScreen(
                                 )
                             }
                         }
+                        LanguageOptions()
+                        IosRow(Res.drawable.ic_settings, stringResource(Res.string.tab_advanced)) { sec = IosSec.Advanced }
                     }
                     Panel {
+                        val clipNotice = stringResource(Res.string.offline_clips_loading)
+                        Toggle(stringResource(Res.string.video_artwork), "", Prefs.videoArtwork) { on ->
+                            Prefs.changeVideoArtwork(on)
+                            if (on) Toasts.show(clipNotice)
+                        }
+                        if (Prefs.videoArtwork) Column(Modifier.padding(horizontal = 12.dp)) { VideoPlacement() }
+                        if (Prefs.videoArtwork) Toggle(stringResource(Res.string.lyrics_video_background), "", Prefs.lyricsVideo, Prefs::changeLyricsVideo)
+                        if (Prefs.videoArtwork) VideoKindSettings(Modifier.padding(horizontal = 16.dp))
                         Toggle(stringResource(Res.string.immersive_artwork), stringResource(Res.string.immersive_artwork_hint), Prefs.immersiveArtwork) { Prefs.changeImmersiveArtwork(it) }
+                        if (Prefs.immersiveArtwork) Column(Modifier.padding(horizontal = 16.dp)) { ImmersiveZoomControl(108) }
                         Toggle(stringResource(Res.string.hide_title_artists), stringResource(Res.string.hide_title_artists_hint), Prefs.hideTitleArtists) { Prefs.changeHideTitleArtists(it) }
+                    }
+                    Panel {
+                        Column(Modifier.padding(12.dp)) { LyricsHighlightChoice() }
                     }
                     AppearanceOptions()
                     BackgroundPanel()
-                    visualExtras()
                 }
+                IosSec.Advanced -> AdvancedOptions()
                 IosSec.Equalizer -> {
                     Panel {
                         Column(Modifier.padding(14.dp)) { GlassEqualizer(onClose = null) }
@@ -185,19 +198,11 @@ actual fun SettingsScreen(
                 IosSec.Playback -> {
                     QualitySettingsPanel()
                     Panel {
-                        Toggle(stringResource(Res.string.crossfade), "", Prefs.crossfade, Prefs::changeCrossfade)
-                        if (Prefs.crossfade) {
-                            Label(stringResource(Res.string.crossfade_seconds, Prefs.crossfadeSeconds))
-                            androidx.compose.material3.Slider(Prefs.crossfadeSeconds.toFloat(), { Prefs.changeCrossfadeSeconds(it.toInt()) },
-                                Modifier.padding(horizontal = 16.dp), valueRange = 1f..30f, steps = 28)
-                        }
                         Toggle(stringResource(Res.string.stream_tags), "", Prefs.streamTags, Prefs::changeStreamTags)
                     }
                     Panel {
                         Toggle(stringResource(Res.string.haptics), stringResource(Res.string.haptics_hint), Prefs.haptics) { Prefs.changeHaptics(it) }
                         Toggle(stringResource(Res.string.anon_fallback), stringResource(Res.string.anon_fallback_hint), Prefs.anonFallback) { Prefs.changeAnonFallback(it) }
-                        Toggle(stringResource(Res.string.offline_mode), "", Prefs.offline) { Prefs.setOfflineMode(it) }
-                        Toggle(stringResource(Res.string.offline_auto), stringResource(Res.string.offline_auto_hint), Prefs.autoOffline) { Prefs.changeAutoOffline(it) }
                     }
                 }
                 IosSec.Import -> IosImportScreen({ sec = IosSec.Spotify }, { sec = IosSec.YouTube }, { sec = IosSec.Yandex })
@@ -207,47 +212,41 @@ actual fun SettingsScreen(
                 IosSec.Auto -> CarOptions()
                 IosSec.Storage -> {
                     StorageOptions()
-                    StoragePanel()
                 }
+                IosSec.Presence -> Panel { DiscordPresenceSettings() }
                 IosSec.Network -> NetworkPanel()
+                IosSec.Links -> Panel {
+                    val context = LocalAppContext.current
+                    IosRow(Res.drawable.ic_warning, stringResource(Res.string.errors_guide)) { openLink(context, "https://docs.getsoundcloud.app/fix/errors") }
+                    IosRow(Res.drawable.ic_soundcloud, stringResource(Res.string.website_link)) { openLink(context, "https://getsoundcloud.app/") }
+                    androidx.compose.material3.HorizontalDivider(Modifier.padding(horizontal = 12.dp))
+                    IosRow(Res.drawable.ic_discord, "Discord") { openLink(context, "https://discord.gg/Au3ebtfYu3") }
+                    IosRow(Res.drawable.ic_telegram, "Telegram") { openLink(context, "https://t.me/soundcloud_desktop") }
+                    androidx.compose.material3.HorizontalDivider(Modifier.padding(horizontal = 12.dp))
+                    IosRow(Res.drawable.ic_github_android, "Android · GitHub") { openLink(context, "https://github.com/okeydw/SoundCloud-Android") }
+                    IosRow(Res.drawable.ic_github_ios, "iOS · GitHub") { openLink(context, "https://github.com/okeydw/SoundCloud-IOS") }
+                    IosRow(Res.drawable.ic_github_desktop, "Desktop · GitHub") { openLink(context, "https://github.com/zxcloli666/SoundCloud-Desktop") }
+                }
                 IosSec.About -> AboutPanel()
                 IosSec.Logs -> LogsPanel()
             }
-            Spacer(Modifier.height(120.dp))
-        }
     }
 }
 
 @Composable
 internal fun Panel(content: @Composable () -> Unit) {
-    val p = LocalGlass.current
-    Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(22.dp), p, shadow = 0.dp).padding(vertical = 4.dp)) { content() }
+    SettingsCard(padding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp, vertical = 6.dp)) { content() }
 }
 
 @Composable
 internal fun Label(text: String) {
     val p = LocalGlass.current
-    Text(text.uppercase(), style = GlassType.eyebrow, color = p.text3, modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp))
+    Text(text.uppercase(), style = GlassType.eyebrow, color = p.text3, modifier = Modifier.settingsAnchor(text).padding(start = 16.dp, top = 12.dp, bottom = 4.dp))
 }
 
 @Composable
-internal fun IosRow(icon: DrawableResource, title: String, subtitle: String? = null, onClick: () -> Unit) {
-    val p = LocalGlass.current
-    Row(
-        Modifier.fillMaxWidth().pressable(onClick = onClick).padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.size(38.dp).glass(RoundedCornerShape(12.dp), p, shadow = 0.dp, tint = p.glow), contentAlignment = Alignment.Center) {
-            Icon(painterResource(icon), null, tint = p.accent, modifier = Modifier.size(18.dp))
-        }
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            Text(title, style = GlassType.rowTitle, color = p.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (!subtitle.isNullOrEmpty()) Text(subtitle, style = GlassType.small, color = p.text2, maxLines = 2)
-        }
-        Icon(painterResource(Res.drawable.ic_chevron_right), null, tint = p.text3, modifier = Modifier.size(18.dp))
-    }
-}
+internal fun IosRow(icon: DrawableResource, title: String, subtitle: String? = null, onClick: () -> Unit) =
+    SettingsActionRow(painterResource(icon), title, subtitle.orEmpty(), onClick)
 
 @Composable
 internal fun Choice(title: String, selected: Boolean, onClick: () -> Unit) {
@@ -260,41 +259,25 @@ internal fun Choice(title: String, selected: Boolean, onClick: () -> Unit) {
 
 @Composable
 internal fun Toggle(title: String, hint: String, value: Boolean, onChange: (Boolean) -> Unit) {
-    val p = LocalGlass.current
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = GlassType.rowTitle, color = p.text)
-            if (hint.isNotEmpty()) Text(hint, style = GlassType.small, color = p.text2)
-        }
-        Spacer(Modifier.width(12.dp))
-        Switch(
-            checked = value,
-            onCheckedChange = {
-                Haptics.tap()
-                onChange(it)
-            },
-            colors = SwitchDefaults.colors(checkedTrackColor = p.accent, checkedThumbColor = p.onAccent),
-        )
+    Box(Modifier.padding(horizontal = 8.dp)) {
+        SettingsToggle(title, hint, value) { Haptics.tap(); onChange(it) }
     }
 }
 
 @Composable
 private fun NetworkPanel() {
     val p = LocalGlass.current
-    val scope = rememberCoroutineScope()
     Panel {
+        if (Prefs.star) {
+            Label(stringResource(Res.string.api_server))
+            Choice(stringResource(Res.string.api_server_main), !Prefs.apiStar) { Prefs.changeApiStar(false) }
+            Choice(stringResource(Res.string.api_server_star), Prefs.apiStar) { Prefs.changeApiStar(true) }
+        }
         Toggle(stringResource(Res.string.storage_first), stringResource(Res.string.storage_first_hint), Prefs.storageFirst) { Prefs.changeStorageFirst(it) }
     }
     Panel {
         Text(stringResource(Res.string.relay_hint), style = GlassType.small, color = p.text2, modifier = Modifier.padding(16.dp))
-        Choice(stringResource(Res.string.relay_auto), Endpoints.relayMode == Endpoints.AUTO) { scope.launch { Endpoints.choose(Endpoints.AUTO) } }
-        Endpoints.nodes.forEach { node ->
-            val st = Endpoints.statuses.firstOrNull { it.node == node }
-            val label = (if (node == Endpoints.DIRECT) stringResource(Res.string.relay_direct) else node) +
-                (st?.ms?.let { "  ·  ${it} ms" } ?: "")
-            Choice(label, Endpoints.relayMode == node) { scope.launch { Endpoints.choose(node) } }
-        }
-        IosRow(Res.drawable.ic_refresh, stringResource(Res.string.relay_measure)) { scope.launch { Endpoints.measure() } }
+        NetworkNodes(showStorage = true)
     }
 }
 
@@ -376,24 +359,122 @@ private fun BackgroundPanel() {
 }
 
 @Composable
-private fun StoragePanel() {
+internal fun StoragePanel() {
     val p = LocalGlass.current
-    Panel {
-        Label(stringResource(Res.string.integrity_check))
-        Hint(stringResource(Res.string.integrity_hint))
-        if (IosIntegrity.running) {
-            Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                androidx.compose.material3.CircularProgressIndicator(Modifier.size(24.dp), color = p.accent)
-                Spacer(Modifier.width(12.dp))
-                Text(stringResource(Res.string.integrity_progress, IosIntegrity.done, IosIntegrity.total), color = p.text, style = GlassType.small)
-            }
-            IosRow(Res.drawable.ic_clear, stringResource(Res.string.cancel)) { IosIntegrity.cancel() }
-        } else {
-            IosRow(Res.drawable.ic_refresh, stringResource(Res.string.integrity_check)) { IosIntegrity.start() }
+    Label(stringResource(Res.string.integrity_check))
+    Hint(stringResource(Res.string.integrity_hint))
+    if (IosIntegrity.running) {
+        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            androidx.compose.material3.CircularProgressIndicator(Modifier.size(24.dp), color = p.accent)
+            Spacer(Modifier.width(12.dp))
+            Text(stringResource(Res.string.integrity_progress, IosIntegrity.done, IosIntegrity.total), color = p.text, style = GlassType.small)
         }
-        if (IosIntegrity.failed) Hint(stringResource(Res.string.integrity_failed))
-        IosIntegrity.report?.let { report ->
-            Hint(stringResource(Res.string.integrity_result, report.checked, report.repaired, report.remaining))
-        }
+        IosRow(Res.drawable.ic_clear, stringResource(Res.string.cancel)) { IosIntegrity.cancel() }
+    } else {
+        IosRow(Res.drawable.ic_refresh, stringResource(Res.string.integrity_check)) { IosIntegrity.start() }
     }
+    if (IosIntegrity.failed) Hint(stringResource(Res.string.integrity_failed))
+    IosIntegrity.report?.let { report ->
+        Hint(stringResource(Res.string.integrity_result, report.checked, report.repaired, report.remaining))
+    }
+}
+
+@Composable
+private fun iosSettingsFeatures(page: IosSec): List<SettingsFeature> = when (page) {
+    IosSec.Account -> listOf(
+        SettingsFeature(stringResource(Res.string.sc_extended)),
+        SettingsFeature(stringResource(Res.string.account_sync_title), stringResource(Res.string.account_sync_hint)),
+        SettingsFeature(stringResource(Res.string.link_share_title)),
+        SettingsFeature(stringResource(Res.string.blocked_title)),
+        SettingsFeature(stringResource(Res.string.disliked)),
+        SettingsFeature(stringResource(Res.string.logout)),
+    )
+    IosSec.Presence -> listOf(
+        SettingsFeature(stringResource(Res.string.presence_show)),
+        SettingsFeature(stringResource(Res.string.presence_headline)),
+        SettingsFeature(stringResource(Res.string.presence_lyrics)),
+        SettingsFeature(stringResource(Res.string.presence_pause)),
+        SettingsFeature(stringResource(Res.string.presence_button)),
+    )
+    IosSec.Look -> listOf(
+        SettingsFeature(stringResource(Res.string.lyrics_highlight)),
+        SettingsFeature(stringResource(Res.string.video_position), anchor = stringResource(Res.string.video_artwork)),
+        SettingsFeature(stringResource(Res.string.theme)),
+        SettingsFeature(stringResource(Res.string.accent_color)),
+        SettingsFeature(stringResource(Res.string.background_color)),
+        SettingsFeature(stringResource(Res.string.video_artwork), "video artwork видео"),
+        SettingsFeature(stringResource(Res.string.cover_video_order), listOf(stringResource(Res.string.cover_video_clip), stringResource(Res.string.cover_video_loop), stringResource(Res.string.cover_video_generated)).joinToString(" "), anchor = stringResource(if (Prefs.videoArtwork) Res.string.cover_video_order else Res.string.video_artwork)),
+        SettingsFeature(stringResource(Res.string.lyrics_video_background), anchor = if (Prefs.videoArtwork) stringResource(Res.string.lyrics_video_background) else stringResource(Res.string.video_artwork)),
+        SettingsFeature(stringResource(Res.string.immersive_artwork), stringResource(Res.string.immersive_artwork_hint) + " immersive иммерсивный иммерсив обложка"),
+        SettingsFeature(stringResource(Res.string.immersive_zoom), "immersive zoom иммерсив масштаб", anchor = if (Prefs.immersiveArtwork) stringResource(Res.string.immersive_zoom) else stringResource(Res.string.immersive_artwork)),
+        SettingsFeature(stringResource(Res.string.hide_title_artists), stringResource(Res.string.hide_title_artists_hint)),
+        SettingsFeature(stringResource(Res.string.language)),
+        SettingsFeature(stringResource(Res.string.icon_title), "launcher icon значок"),
+        SettingsFeature(stringResource(Res.string.text_color), stringResource(Res.string.text_color_hint)),
+        SettingsFeature(stringResource(Res.string.header_alpha)),
+        SettingsFeature(stringResource(Res.string.footer_alpha)),
+        SettingsFeature(stringResource(Res.string.theme_font), stringResource(Res.string.theme_font_hint)),
+        SettingsFeature(stringResource(Res.string.theme_share), stringResource(Res.string.theme_share_hint)),
+        SettingsFeature(stringResource(Res.string.theme_import)),
+        SettingsFeature(stringResource(Res.string.theme_export)),
+        SettingsFeature(stringResource(Res.string.background_image), stringResource(Res.string.background_image_hint)),
+        SettingsFeature(stringResource(Res.string.background_blur), stringResource(Res.string.background_blur_hint), anchor = stringResource(Res.string.background_image)),
+        SettingsFeature(stringResource(Res.string.background_blur_amount), anchor = stringResource(Res.string.background_image)),
+        SettingsFeature(stringResource(Res.string.background_dim), anchor = stringResource(Res.string.background_image)),
+    )
+    IosSec.Playback -> listOf(
+        SettingsFeature(stringResource(Res.string.stream_quality), "SQ HQ UQ"),
+        SettingsFeature(stringResource(Res.string.download_quality), stringResource(Res.string.download_quality_hint) + " SQ HQ UQ"),
+        SettingsFeature(stringResource(Res.string.upgrade_quality), stringResource(Res.string.upgrade_quality_hint), anchor = stringResource(Res.string.download_quality)),
+        SettingsFeature(stringResource(Res.string.stream_tags), stringResource(Res.string.stream_tags_hint)),
+        SettingsFeature(stringResource(Res.string.haptics), stringResource(Res.string.haptics_hint)),
+        SettingsFeature(stringResource(Res.string.anon_fallback), stringResource(Res.string.anon_fallback_hint)),
+    )
+    IosSec.Storage -> listOf(
+        SettingsFeature(stringResource(Res.string.cache_limit), "cache кэш кеш"),
+        SettingsFeature(stringResource(Res.string.cache_keep), "cache кэш кеш"),
+        SettingsFeature(stringResource(Res.string.normalize_volume)),
+        SettingsFeature(stringResource(Res.string.skip_edge_silence)),
+        SettingsFeature(stringResource(Res.string.crossfade), stringResource(Res.string.crossfade_hint) + " crossfade кроссфейд кроссфейд фейд"),
+        SettingsFeature(stringResource(Res.string.fade_curve), "crossfade кроссфейд fade", anchor = if (Prefs.crossfade) stringResource(Res.string.fade_curve) else stringResource(Res.string.crossfade)),
+        SettingsFeature(stringResource(Res.string.crossfade_length), "crossfade кроссфейд fade", anchor = if (Prefs.crossfade) stringResource(Res.string.fade_curve) else stringResource(Res.string.crossfade)),
+        SettingsFeature(stringResource(Res.string.offline_mode)),
+        SettingsFeature(stringResource(Res.string.offline_auto), stringResource(Res.string.offline_auto_hint)),
+        SettingsFeature(stringResource(Res.string.auto_cache_likes), stringResource(Res.string.auto_cache_likes_hint)),
+        SettingsFeature(stringResource(Res.string.prefetch_wifi_only), stringResource(Res.string.prefetch_wifi_only_hint)),
+        SettingsFeature(stringResource(Res.string.storage_cache_clear)),
+        SettingsFeature(stringResource(Res.string.download_song_covers)),
+        SettingsFeature(stringResource(Res.string.integrity_check)),
+        SettingsFeature(stringResource(Res.string.clear_downloads)),
+    )
+    IosSec.Equalizer -> listOf(
+        SettingsFeature(stringResource(Res.string.eq_preamp), "preamp предусилитель"),
+        SettingsFeature(stringResource(Res.string.eq_preset_title)),
+        SettingsFeature(stringResource(Res.string.eq_track_save), anchor = stringResource(Res.string.eq_preamp)),
+        SettingsFeature(stringResource(Res.string.eq_import), stringResource(Res.string.eq_import_hint), anchor = stringResource(Res.string.eq_preset_title)),
+        SettingsFeature(stringResource(Res.string.eq_export), anchor = stringResource(Res.string.eq_preset_title)),
+        SettingsFeature(stringResource(Res.string.speed_label), "speed темп"),
+        SettingsFeature(stringResource(Res.string.pitch_label), "pitch питч тон высота"),
+        SettingsFeature(stringResource(Res.string.pitch_follow), stringResource(Res.string.pitch_follow_hint) + " pitch тон пластинка"),
+    )
+    IosSec.Network -> listOf(
+        SettingsFeature(stringResource(Res.string.api_server), stringResource(Res.string.api_server_hint)),
+        SettingsFeature(stringResource(Res.string.storage_first), stringResource(Res.string.storage_first_hint)),
+        SettingsFeature(stringResource(Res.string.relay_auto)),
+        SettingsFeature(stringResource(Res.string.relay_measure)),
+    )
+    IosSec.Auto -> listOf(
+        SettingsFeature(stringResource(Res.string.car_autoplay), stringResource(Res.string.car_autoplay_hint) + " Bluetooth Auto"),
+        SettingsFeature(stringResource(Res.string.car_scenario_add)),
+    )
+    IosSec.About -> listOf(
+        SettingsFeature(stringResource(Res.string.ios_metrics)),
+        SettingsFeature(stringResource(Res.string.ios_check_update)),
+        SettingsFeature(stringResource(Res.string.support_app_ios)),
+        SettingsFeature(stringResource(Res.string.support_discord)),
+    )
+    IosSec.Logs -> listOf(
+        SettingsFeature(stringResource(Res.string.logs_copy)),
+    )
+    else -> emptyList()
 }

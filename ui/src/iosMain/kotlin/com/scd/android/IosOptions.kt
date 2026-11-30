@@ -3,6 +3,8 @@ package com.scd.android
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.scd.android.res.*
@@ -14,16 +16,10 @@ import platform.Foundation.*
 import platform.UIKit.*
 
 @Composable
-internal fun AccountOptions() {
+internal fun BlockedArtistsRow() {
     var blocked by remember { mutableStateOf(false) }
-    Panel {
-        IosRow(Res.drawable.ic_user, stringResource(Res.string.blocked_title)) { blocked = true }
-        if (Prefs.star) {
-            Label(stringResource(Res.string.api_server))
-            Choice(stringResource(Res.string.api_server_main), !Prefs.apiStar) { Prefs.changeApiStar(false) }
-            Choice(stringResource(Res.string.api_server_star), Prefs.apiStar) { Prefs.changeApiStar(true) }
-        }
-    }
+    IosRow(Res.drawable.ic_block, stringResource(Res.string.blocked_title),
+        stringResource(Res.string.blocked_count, BlockedArtists.entries.size)) { blocked = true }
     if (blocked) BlockedArtistsDialog { blocked = false }
 }
 
@@ -37,13 +33,12 @@ internal fun StorageOptions() {
     var sizes by remember { mutableStateOf(Triple(0L, 0L, 0L)) }
     var wipe by remember { mutableStateOf<List<String>?>(null) }
     var busy by remember { mutableStateOf(false) }
-    var restored by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     LaunchedEffect(tracks, revision, Prefs.cacheLimit, Prefs.cacheDays) {
         sizes = withContext(IoDispatcher) {
             StreamFiles.trim()
             val attributes = NSFileManager.defaultManager.attributesOfFileSystemForPath(Dirs.files, null)
             Triple(tracks.sumOf { Downloads.localPath(it)?.let(StreamFiles::sizeOf) ?: 0L },
-                StreamFiles.cacheFiles().sumOf(StreamFiles::sizeOf) + (imageCache.diskCache?.size ?: 0L),
+                StreamFiles.cacheSize() + (imageCache.diskCache?.size ?: 0L),
                 (attributes?.get(NSFileSystemFreeSize) as? NSNumber)?.longLongValue ?: 0L)
         }
     }
@@ -55,6 +50,22 @@ internal fun StorageOptions() {
         OptionMenu(CacheLimits.sizes.associateWith { if (it == 0L) stringResource(Res.string.cache_unlimited) else stringResource(Res.string.cache_gb, (it shr 30).toInt()) }, Prefs.cacheLimit, Prefs::changeCacheLimit)
         Label(stringResource(Res.string.cache_keep))
         OptionMenu(CacheLimits.days.associateWith { if (it == 0) stringResource(Res.string.cache_forever) else stringResource(Res.string.cache_days, it) }, Prefs.cacheDays, Prefs::changeCacheDays)
+        Toggle(stringResource(Res.string.normalize_volume), stringResource(Res.string.normalize_volume_hint), Prefs.normalizeVolume, Prefs::changeNormalizeVolume)
+        Toggle(stringResource(Res.string.skip_edge_silence), stringResource(Res.string.skip_edge_silence_hint), Prefs.skipEdgeSilence, Prefs::changeSkipEdgeSilence)
+        Toggle(stringResource(Res.string.crossfade), stringResource(Res.string.crossfade_hint), Prefs.crossfade, Prefs::changeCrossfade)
+        if (Prefs.crossfade) {
+            Label(stringResource(Res.string.fade_curve))
+            Box(Modifier.padding(horizontal = 12.dp)) {
+                SettingsFadeCurves(listOf("power" to stringResource(Res.string.fade_power),
+                    "linear" to stringResource(Res.string.fade_linear), "smooth" to stringResource(Res.string.fade_smooth)),
+                    Prefs.crossfadeCurve, Prefs::changeCrossfadeCurve)
+            }
+            Label(stringResource(Res.string.crossfade_seconds, Prefs.crossfadeSeconds))
+            androidx.compose.material3.Slider(Prefs.crossfadeSeconds.toFloat(), { Prefs.changeCrossfadeSeconds(it.toInt()) },
+                Modifier.padding(horizontal = 16.dp), valueRange = 1f..30f, steps = 28)
+        }
+        Toggle(stringResource(Res.string.offline_mode), "", Prefs.offline) { Prefs.setOfflineMode(it) }
+        Toggle(stringResource(Res.string.offline_auto), stringResource(Res.string.offline_auto_hint), Prefs.autoOffline) { Prefs.changeAutoOffline(it) }
         Toggle(stringResource(Res.string.auto_cache_likes), "", Prefs.autoCacheLikes) {
             Prefs.changeAutoCacheLikes(it)
             if (it) IosLikesAutoCache.run() else Downloads.cancelList(PlatformContext.INSTANCE, IosLikesAutoCache.KEY)
@@ -73,17 +84,23 @@ internal fun StorageOptions() {
                     } finally { revision++; busy = false }
                 }
             }
-            if (tracks.isNotEmpty() && !Prefs.offline && !PlatformHooks.meteredBlocked()) {
-                IosRow(Res.drawable.ic_download, stringResource(Res.string.ios_restore_art)) {
-                    scope.launch {
-                        busy = true
-                        try { restored = Downloads.restoreArtwork() } finally { busy = false }
-                    }
+            OutlinedButton(onClick = LibraryArtwork::start, enabled = !Prefs.offline && !LibraryArtwork.running,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+                if (LibraryArtwork.running) {
+                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(8.dp))
                 }
+                Text(stringResource(Res.string.download_song_covers))
             }
-            restored?.let { Hint(stringResource(Res.string.ios_restore_art) + " · ${it.first}/${it.second}") }
+            LibraryArtwork.progress?.let { result ->
+                if (LibraryArtwork.running && result.total > 0) LinearProgressIndicator(
+                    progress = { result.checked.toFloat() / result.total }, modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp))
+                Hint(stringResource(Res.string.song_covers_saved, result.saved, result.total))
+                if (result.likesIncomplete) Hint(stringResource(Res.string.song_covers_partial))
+            }
             if (tracks.isNotEmpty()) IosRow(Res.drawable.ic_trash, stringResource(Res.string.clear_downloads)) { wipe = tracks.toList() }
         }
+        StoragePanel()
     }
     wipe?.let { selected ->
         AlertDialog(onDismissRequest = { wipe = null }, text = { Text(stringResource(Res.string.clear_downloads_q, selected.size)) },
@@ -118,9 +135,65 @@ internal fun AppearanceOptions() {
     val failed = stringResource(Res.string.theme_failed)
     val app = UIApplication.sharedApplication
     var icon by remember { mutableStateOf(app.alternateIconName ?: "AppIcon") }
+    if (app.supportsAlternateIcons) {
+        Panel {
+            Label(stringResource(Res.string.icon_title))
+            val scope = rememberCoroutineScope()
+            var switching by remember { mutableStateOf(false) }
+            val options = remember { listOf(
+                Triple("AppIcon", Res.string.theme_font_default, Res.drawable.launcher_appicon),
+                Triple("Blue", Res.string.icon_blue, Res.drawable.launcher_blue),
+                Triple("Orange", Res.string.icon_orange, Res.drawable.launcher_orange),
+                Triple("ember", Res.string.icon_ember, Res.drawable.launcher_ember),
+                Triple("mono", Res.string.icon_mono, Res.drawable.launcher_mono),
+                Triple("glass", Res.string.icon_glass, Res.drawable.launcher_glass),
+                Triple("dusk", Res.string.icon_dusk, Res.drawable.launcher_dusk),
+                Triple("wave", Res.string.icon_wave, Res.drawable.launcher_wave),
+                Triple("porcelain", Res.string.icon_porcelain, Res.drawable.launcher_porcelain),
+                Triple("sakura", Res.string.icon_sakura, Res.drawable.launcher_sakura),
+                Triple("vinyl", Res.string.icon_vinyl, Res.drawable.launcher_vinyl),
+                Triple("aurora", Res.string.icon_aurora, Res.drawable.launcher_aurora),
+                Triple("neon", Res.string.icon_neon, Res.drawable.launcher_neon),
+                Triple("moon", Res.string.icon_moon, Res.drawable.launcher_moon),
+                Triple("holo", Res.string.icon_holo, Res.drawable.launcher_holo),
+                Triple("paper", Res.string.icon_paper, Res.drawable.launcher_paper),
+                Triple("pixel", Res.string.icon_pixel, Res.drawable.launcher_pixel),
+                Triple("jelly", Res.string.icon_jelly, Res.drawable.launcher_jelly),
+                Triple("gold", Res.string.icon_gold, Res.drawable.launcher_gold),
+                Triple("phones", Res.string.icon_phones, Res.drawable.launcher_phones),
+                Triple("cat", Res.string.icon_cat, Res.drawable.launcher_cat),
+                Triple("synthwave", Res.string.icon_synthwave, Res.drawable.launcher_synthwave),
+                Triple("cassette", Res.string.icon_cassette, Res.drawable.launcher_cassette),
+                Triple("classic", Res.string.icon_classic, Res.drawable.launcher_classic),
+            ) }
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                val selected = options.firstOrNull { it.first == icon } ?: options.first()
+                Text(stringResource(selected.second), style = MaterialTheme.typography.labelLarge)
+                Spacer(Modifier.height(8.dp))
+                AppIconGrid {
+                    options.forEach { (name, label, image) ->
+                        AppIconTile(org.jetbrains.compose.resources.painterResource(image), stringResource(label), name == icon, !switching) {
+                            if (name != icon && !switching) {
+                                switching = true
+                                app.setAlternateIconName(name.takeUnless { it == "AppIcon" }) { error ->
+                                    scope.launch {
+                                        switching = false
+                                        if (error == null) icon = name else Toasts.show(error.localizedDescription)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun LanguageOptions() {
     val languageNames = mapOf("system" to stringResource(Res.string.theme_system), "en" to "English", "ru" to "Русский",
         "be" to "Беларуская", "de" to "Deutsch", "es" to "Español", "fr" to "Français", "ko" to "한국어", "tr" to "Türkçe", "zh" to "中文")
-    Panel {
         Label(stringResource(Res.string.language))
         OptionMenu(languageNames, Prefs.language) { code ->
             val defaults = NSUserDefaults.standardUserDefaults
@@ -128,22 +201,15 @@ internal fun AppearanceOptions() {
             else defaults.setObject(listOf(if (code == "zh") "zh-Hans" else code), forKey = "AppleLanguages")
             Prefs.changeLanguage(code)
         }
-        if (app.supportsAlternateIcons) {
-            Label(stringResource(Res.string.icon_title))
-            OptionMenu(mapOf("AppIcon" to stringResource(Res.string.theme_font_default), "Blue" to stringResource(Res.string.icon_blue),
-                "Orange" to stringResource(Res.string.icon_orange)), icon) { name ->
-                app.setAlternateIconName(name.takeUnless { it == "AppIcon" }) { error ->
-                    kotlinx.coroutines.MainScope().launch {
-                        if (error == null) icon = name else Toasts.show(error.localizedDescription)
-                    }
-                }
-            }
-        }
-    }
+}
+
+@Composable
+internal fun AdvancedOptions() {
+    val failed = stringResource(Res.string.theme_failed)
     Panel {
-        ColorField(stringResource(Res.string.accent_color), Prefs.accent, AccentPalette.DEFAULT, Prefs::changeAccent)
-        ColorField(stringResource(Res.string.background_color), Prefs.bgColor1) { Prefs.changeBackgroundColors(it, Prefs.bgColor2) }
-        ColorField(stringResource(Res.string.text_color), Prefs.textColor, change = Prefs::changeTextColor)
+        ColorField(stringResource(Res.string.accent_color), Prefs.accent, AccentPalette.DEFAULT, change = Prefs::changeAccent)
+        ColorField(stringResource(Res.string.background_color), Prefs.bgColor1, inherited = MaterialTheme.colorScheme.background.toArgb()) { Prefs.changeBackgroundColors(it, Prefs.bgColor2) }
+        ColorField(stringResource(Res.string.text_color), Prefs.textColor, inherited = MaterialTheme.colorScheme.onBackground.toArgb(), change = Prefs::changeTextColor)
         Label(stringResource(Res.string.header_alpha))
         Slider(Prefs.headerAlpha, Prefs::changeHeaderAlpha, Modifier.padding(horizontal = 16.dp))
         Label(stringResource(Res.string.footer_alpha))
@@ -163,16 +229,20 @@ internal fun AppearanceOptions() {
 }
 
 @Composable
-private fun ColorField(title: String, selected: Int, default: Int = 0, change: (Int) -> Unit) {
-    var hex by remember(selected) { mutableStateOf(if (selected == 0) "" else (selected and 0xffffff).toString(16).padStart(6, '0').uppercase()) }
-    OutlinedTextField(hex, { raw ->
-        val value = raw.removePrefix("#").uppercase()
-        if (value.length <= 6 && value.all { it in "0123456789ABCDEF" }) {
-            hex = value
-            if (value.length == 6) change(value.toInt(16) or 0xff000000.toInt())
-            if (value.isEmpty()) change(default)
-        }
-    }, label = { Text(title) }, placeholder = { Text("#RRGGBB") }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(12.dp))
+internal fun ColorField(title: String, selected: Int, default: Int = 0, inherited: Int = default, change: (Int) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    var sample by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+    TextButton(onClick = { open = !open }) { Text(title) }
+    if (open) Column(Modifier.padding(horizontal = 12.dp)) {
+        SpectrumPicker(if (selected == 0) inherited else selected,
+            stringResource(Res.string.color_reset), stringResource(Res.string.image_eyedropper),
+            { change(default) }, {
+                IosImages.pick({ bytes ->
+                    sample = org.jetbrains.skia.Image.makeFromEncoded(bytes).toComposeImageBitmap()
+                    true
+                }, {})
+            }, sample, { sample = null }, change)
+    }
 }
 
 @Composable

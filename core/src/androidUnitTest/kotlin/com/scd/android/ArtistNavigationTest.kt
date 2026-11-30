@@ -17,6 +17,15 @@ class ArtistNavigationTest {
     }
 
     @Test
+    fun publisherCreditIsDisplayedWhenTheUploaderIsALabel() {
+        val t = Track(urn = "test:publisher", title = "Artist A & Artist B — Song", user = uploader,
+            publisher_metadata = TrackPublisher("Artist A & Artist B"))
+        assertEquals("Song", t.displayTitle)
+        assertEquals("Artist A & Artist B", t.displayArtist)
+        assertNull(t.artistLinks().single().destination)
+    }
+
+    @Test
     fun trackWithoutEnrichmentKeepsUploaderProfile() {
         val track = Track(urn = "soundcloud:tracks:1", user = uploader)
         assertEquals(listOf(TrackArtistLink("Label", ArtistDestination.Profile("soundcloud:users:123"))), track.artistLinks())

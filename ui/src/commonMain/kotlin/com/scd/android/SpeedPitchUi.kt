@@ -35,7 +35,7 @@ fun SpeedPitchPanel(modifier: Modifier = Modifier) {
         }
 
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(Res.string.speed_label), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+            Text(stringResource(Res.string.speed_label), Modifier.settingsAnchor(stringResource(Res.string.speed_label)).weight(1f), style = MaterialTheme.typography.bodyMedium)
             Text(SpeedPitch.rateLabel(Prefs.playbackRate), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
         }
         val rateSteps = ((SpeedPitch.RATE_MAX - SpeedPitch.RATE_MIN) / SpeedPitch.RATE_STEP).roundToInt() - 1
@@ -58,7 +58,7 @@ fun SpeedPitchPanel(modifier: Modifier = Modifier) {
         val follow = Prefs.pitchMode != SpeedPitch.MODE_MANUAL
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(stringResource(Res.string.pitch_follow), style = MaterialTheme.typography.bodyMedium)
+                Text(stringResource(Res.string.pitch_follow), modifier = Modifier.settingsAnchor(stringResource(Res.string.pitch_follow)), style = MaterialTheme.typography.bodyMedium)
             }
             Switch(
                 checked = follow,
@@ -66,11 +66,10 @@ fun SpeedPitchPanel(modifier: Modifier = Modifier) {
             )
         }
 
-        if (!SpeedPitch.manualPitchSupported) return@Column
         val semitones = SpeedPitch.effectiveSemitones(Prefs.playbackRate, Prefs.pitchMode, Prefs.pitchSemitones)
         Spacer(Modifier.height(4.dp))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(Res.string.pitch_label), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+            Text(stringResource(Res.string.pitch_label), Modifier.settingsAnchor(stringResource(Res.string.pitch_label)).weight(1f), style = MaterialTheme.typography.bodyMedium)
             Text(
                 stringResource(Res.string.pitch_semitones, SpeedPitch.semitoneLabel(semitones)),
                 style = MaterialTheme.typography.bodyMedium,

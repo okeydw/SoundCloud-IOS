@@ -43,6 +43,7 @@ expect object Downloads {
     fun artPath(urn: String): String?
     fun localPath(urn: String): String?
     fun upgradeAll(context: PlatformContext, onResult: (Int) -> Unit)
+    suspend fun saveTrackCover(track: Track): Boolean
     suspend fun backfillArt()
 }
 

@@ -201,7 +201,30 @@ object MediaCache {
         }
     }
 
+    @Volatile internal var visualEpoch = 0L
+        private set
+
+    internal fun pruneVisuals(context: Context, clear: Boolean = false) {
+        if (clear) visualEpoch++
+        val active = NowPlaying.urn?.let { Downloads.visualCacheAudio(it).nameWithoutExtension }
+        val dir = File(context.cacheDir, "track-visuals")
+        if (!dir.isDirectory) return
+        val files = dir.walkBottomUp().filter { it.isFile && ".part" !in it.name }.sortedBy { it.lastModified() }.toList()
+        var total = files.sumOf { it.length() }
+        val budget = Prefs.cacheLimit.let { if (it == CacheLimits.UNLIMITED) Long.MAX_VALUE else it / 5 }
+        val cutoff = if (Prefs.cacheDays > 0) System.currentTimeMillis() - Prefs.cacheDays * 86_400_000L else 0L
+        for (file in files) {
+            if (!clear && active != null && (file.nameWithoutExtension == active || file.parentFile?.name == "$active.videos")) continue
+            if (clear || file.lastModified() < cutoff || total > budget) {
+                val size = file.length()
+                if (file.delete()) total -= size
+            }
+        }
+        dir.listFiles()?.filter { it.isDirectory && it.list()?.isEmpty() == true }?.forEach { it.delete() }
+    }
+
     fun clear(context: Context) {
+        pruneVisuals(context, clear = true)
         val c = synchronized(this) {
             cache ?: run {
                 runCatching { dirOf(context).deleteRecursively() }

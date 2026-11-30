@@ -64,7 +64,6 @@ object IosCore {
         WaveCache.localSamples = ::localWaveform
         WaveCache.init(IosKvStore("waveforms"))
         ServedQuality.init(IosKvStore("served_quality"))
-        SpeedPitch.manualPitchSupported = true
         Downloads.init()
         ExternalAccounts.init()
         FeedCache.init()
@@ -89,6 +88,9 @@ object IosCore {
         PlatformHooks.meteredBlocked = { Prefs.prefetchWifiOnly && IosNet.metered }
         PlatformHooks.offlineReady = { Downloads.isDownloaded(it) || StreamFiles.cached(it) != null }
         PlatformHooks.afterLikesSynced = { IosLikesAutoCache.run() }
+        TrackVisuals.start(AppScope.scope, { playing -> IosNet.connected && !Prefs.offline && (playing || !PlatformHooks.meteredBlocked()) }, { NowPlaying.track?.takeIf { NowPlaying.isPlaying } }) {
+            storeTrackVisuals(it).also { saved -> if (saved && !Downloads.isDownloaded(it.urn)) StreamFiles.trim() }
+        }
         Likes.onLiked = IosLikesAutoCache::onLiked
         AppScope.scope.launch { StreamFiles.trim() }
         AppScope.scope.launch {

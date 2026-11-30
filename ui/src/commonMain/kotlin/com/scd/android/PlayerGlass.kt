@@ -84,7 +84,10 @@ fun PlayerGlass(controller: QueuePlayer, onClose: () -> Unit) {
     val art = NowPlaying.artworkUri
     val artColor = rememberArtColor(art)
     val glow = artColor ?: p.accent
-    val immersive = Prefs.immersiveArtwork && art != null
+    val hasClip = hasTrackVideo(urn)
+    val backgroundClip = hasClip && Prefs.videoBehind
+    val showCover = !backgroundClip || Prefs.coverOpacity > 0
+    val immersive = Prefs.immersiveArtwork && art != null && !hasClip
     var showLyrics by remember { mutableStateOf(false) }
     var showEq by remember { mutableStateOf(false) }
     var showTogether by remember { mutableStateOf(false) }
@@ -103,7 +106,7 @@ fun PlayerGlass(controller: QueuePlayer, onClose: () -> Unit) {
     var fullTrack by remember(urn) { mutableStateOf<Track?>(null) }
     LaunchedEffect(urn) {
         val u = urn ?: return@LaunchedEffect
-        if (!Prefs.offline) fullTrack = runCatching { Api.trackByUrn(u) }.getOrNull()
+        if (!Prefs.offline && isScUrn(u)) fullTrack = runCatching { playerTrackDetails(u) }.getOrNull()
     }
     var offlineQuality by remember(urn) { mutableStateOf(urn?.let { Downloads.cachedQuality(it) }) }
     LaunchedEffect(urn, Downloads.downloaded) {
@@ -137,7 +140,17 @@ fun PlayerGlass(controller: QueuePlayer, onClose: () -> Unit) {
             .clipToBounds()
             .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) {},
     ) {
-        if (immersive) ImmersiveBackdrop(art) else ArtBackdrop(art, artColor)
+        if (backgroundClip) {
+            TrackCoverPager(swipe, preview, Modifier.fillMaxSize(), currentTrack()) { md ->
+                ImmersiveBackdrop(md.artModel())
+            }
+            ImmersiveVeil()
+        } else if (immersive) {
+            TrackCoverPager(swipe, preview, Modifier.fillMaxSize(), currentTrack(), zoom = 108, playVideo = false) { md ->
+                ImmersiveBackdrop(md.artModel())
+            }
+            ImmersiveVeil()
+        } else ArtBackdrop(art, artColor)
         Box(
             Modifier.fillMaxSize().drawBehind {
                 drawCircle(
@@ -182,13 +195,13 @@ fun PlayerGlass(controller: QueuePlayer, onClose: () -> Unit) {
                 .padding(horizontal = 16.dp),
         ) {
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconOrb(Res.drawable.ic_chevron_down, stringResource(Res.string.cd_close), size = 48.dp, onClick = onClose)
+                IconOrb(Res.drawable.ic_chevron_down, stringResource(Res.string.cd_close), modifier = Modifier.artworkHalo(immersive, p.text), size = 48.dp, onClick = onClose)
                 Column(Modifier.weight(1f).padding(horizontal = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Eyebrow(stringResource(Res.string.now_playing), color = p.text3)
                     Spacer(Modifier.height(3.dp))
-                    Text(sourceLabel(controller), style = GlassType.small.copy(fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp), color = p.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(sourceLabel(controller), style = GlassType.small.copy(fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp).overArtwork(immersive, p.text), color = p.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                IconOrb(Res.drawable.ic_more_vert, stringResource(Res.string.cd_more), size = 48.dp, onClick = { showMenu = true })
+                IconOrb(Res.drawable.ic_more_vert, stringResource(Res.string.cd_more), modifier = Modifier.artworkHalo(immersive, p.text), size = 48.dp, onClick = { showMenu = true })
             }
 
             Spacer(Modifier.weight(0.6f))
@@ -197,7 +210,7 @@ fun PlayerGlass(controller: QueuePlayer, onClose: () -> Unit) {
                 Box(
                     Modifier
                         .then(if (immersive) Modifier.fillMaxWidth().height(artSide) else Modifier.size(artSide))
-                        .then(if (immersive) Modifier else Modifier.shadow(40.dp, RoundedCornerShape(30.dp), clip = false, ambientColor = glow, spotColor = glow))
+                        .then(if (immersive || !showCover) Modifier else Modifier.shadow(40.dp, RoundedCornerShape(30.dp), clip = false, ambientColor = glow, spotColor = glow))
                         .pointerInput(urn, preview) {
                             val threshold = with(density) { 90.dp.toPx() }
                             detectHorizontalDragGestures(
@@ -205,7 +218,7 @@ fun PlayerGlass(controller: QueuePlayer, onClose: () -> Unit) {
                                     val travel = size.width / 0.7f
                                     swipe.begin(preview, threshold, travel, travel)
                                 },
-                                onDragEnd = { swipe.finish(controller, slide = true) },
+                                onDragEnd = { swipe.finish(controller) },
                                 onDragCancel = { swipe.cancel() },
                                 onHorizontalDrag = { change, dx -> change.consume(); swipe.drag(dx) },
                             )
@@ -222,8 +235,8 @@ fun PlayerGlass(controller: QueuePlayer, onClose: () -> Unit) {
                             })
                         },
                 ) {
-                    if (!immersive) {
-                        SlidingTrack(swipe, preview.current, Modifier.matchParentSize(), tilt = true) { md ->
+                    if (!immersive && showCover) {
+                        TrackCoverPager(swipe, preview, Modifier.matchParentSize().graphicsLayer { alpha = if (backgroundClip) Prefs.coverOpacity / 100f else 1f }, currentTrack(), corner = 30.dp, tilt = true, playVideo = !backgroundClip) { md ->
                             Artwork(md.artModel(), Modifier.size(artSide), corner = 30.dp)
                         }
                     }
@@ -253,7 +266,7 @@ fun PlayerGlass(controller: QueuePlayer, onClose: () -> Unit) {
                     val artistTrack = if (swipe.window == null || md === swipe.window?.current) currentTrack() else null
                     Text(
                         artistTrack?.takeIf { it.enrichment != null || it.publisher_metadata != null }?.displayTitle ?: md.displayTitle,
-                        style = GlassType.title,
+                        style = GlassType.title.overArtwork(immersive, p.text),
                         color = p.text,
                         maxLines = 1,
                         modifier = Modifier.basicMarquee(),
@@ -262,7 +275,7 @@ fun PlayerGlass(controller: QueuePlayer, onClose: () -> Unit) {
                     if (artistTrack != null) {
                         TrackArtistNames(
                             artistTrack,
-                            style = GlassType.body.copy(fontSize = 16.sp),
+                            style = GlassType.body.copy(fontSize = 16.sp).overArtwork(immersive, p.text2),
                             color = p.text2,
                             enabled = !Prefs.offline && swipe.window == null,
                             fallbackName = md.artistLinks().joinToString(", ") { it.name },
@@ -274,7 +287,7 @@ fun PlayerGlass(controller: QueuePlayer, onClose: () -> Unit) {
                     } else {
                         Text(
                             md.artistLinks().joinToString(", ") { it.name },
-                            style = GlassType.body.copy(fontSize = 16.sp),
+                            style = GlassType.body.copy(fontSize = 16.sp).overArtwork(immersive, p.text2),
                             color = p.text2,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -296,7 +309,7 @@ fun PlayerGlass(controller: QueuePlayer, onClose: () -> Unit) {
             }
 
             Spacer(Modifier.height(14.dp))
-            PlayerChips(urn, fullTrack, offlineQuality, onDownload = { currentTrack()?.let { Downloads.enqueue(context, listOf(it)) } })
+            PlayerChips(urn, currentTrack(), offlineQuality, onDownload = { currentTrack()?.let { Downloads.enqueue(context, listOf(it)) } })
             Spacer(Modifier.height(14.dp))
 
             val samples = rememberWaveSamples(urn, NowPlaying.waveformUrl ?: fullTrack?.waveform_url, 72)
@@ -310,19 +323,19 @@ fun PlayerGlass(controller: QueuePlayer, onClose: () -> Unit) {
                 reflection = fx.reflection,
                 onSeek = if (Together.isGuest) null else { f -> seekFraction(f) },
             )
-            TimeRow(apiDuration)
+            TimeRow(apiDuration, immersive)
 
             Spacer(Modifier.height(10.dp))
             if (Together.isGuest) {
                 GlassChip(stringResource(Res.string.together_you_guest), icon = Res.drawable.ic_lock)
                 Spacer(Modifier.height(8.dp))
             }
-            Transport(controller)
+            Transport(controller, immersive)
             Spacer(Modifier.weight(0.4f))
             Spacer(Modifier.height(12.dp))
 
             BottomDock(
-                lyrics = !Prefs.offline,
+                lyrics = !Prefs.offline || urn?.startsWith("youtube:tracks:") == true,
                 radioBusy = Playback.radioBusy,
                 eqOn = Prefs.eqEnabled || SpeedPitch.active,
                 disliked = urn != null && Dislikes.isDisliked(urn),
@@ -346,7 +359,7 @@ fun PlayerGlass(controller: QueuePlayer, onClose: () -> Unit) {
 
     if (showMenu) {
         val t = currentTrack()
-        GlassSheet({ showMenu = false }, formattedTrackTitle(NowPlaying.title, NowPlaying.artist).ifBlank { null }) {
+        GlassSheet({ showMenu = false }, NowPlaying.title.ifBlank { null }) {
             SheetAction(Res.drawable.ic_music, stringResource(Res.string.queue)) {
                 showMenu = false
                 showQueue = true
@@ -469,7 +482,7 @@ private fun qualityText(urn: String?, saved: Boolean, offlineQuality: String?): 
 }
 
 @Composable
-private fun TimeRow(apiDuration: Long) {
+private fun TimeRow(apiDuration: Long, immersive: Boolean) {
     val p = LocalGlass.current
     val player = NowPlaying.duration
     val d = when {
@@ -479,21 +492,21 @@ private fun TimeRow(apiDuration: Long) {
     }
     val pos = NowPlaying.position.coerceAtMost(if (d > 0) d else Long.MAX_VALUE)
     Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
-        Text(formatDuration(pos), style = GlassType.mono.copy(fontSize = 12.sp), color = p.text)
+        Text(formatDuration(pos), style = GlassType.mono.copy(fontSize = 12.sp).overArtwork(immersive, p.text), color = p.text)
         Spacer(Modifier.weight(1f))
-        Text(if (d > 0) "-" + formatDuration((d - pos).coerceAtLeast(0L)) else "--:--", style = GlassType.mono.copy(fontSize = 12.sp), color = p.text3)
+        Text(if (d > 0) "-" + formatDuration((d - pos).coerceAtLeast(0L)) else "--:--", style = GlassType.mono.copy(fontSize = 12.sp).overArtwork(immersive, p.text), color = p.text3)
     }
 }
 
 @Composable
-private fun Transport(controller: QueuePlayer) {
+private fun Transport(controller: QueuePlayer, immersive: Boolean) {
     val p = LocalGlass.current
     val context = LocalAppContext.current
     val wave = ShuffleQueue.isWave(NowPlaying.urn)
     val shuffle = NowPlaying.shuffle && !wave
     val repeat = NowPlaying.repeatMode
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        PlainButton(
+        PlainButton(immersive, 
             if (shuffle) Res.drawable.ic_shuffle_on else Res.drawable.ic_shuffle,
             stringResource(if (shuffle) Res.string.notif_shuffle_on else Res.string.notif_shuffle),
             tint = if (shuffle) p.accent else if (wave) p.text3.copy(alpha = 0.4f) else p.text2,
@@ -501,11 +514,11 @@ private fun Transport(controller: QueuePlayer) {
         ) {
             if (wave) showToast(context, text(Res.string.shuffle_wave_off)) else controller.shuffle = !shuffle
         }
-        PlainButton(Res.drawable.ic_prev, stringResource(Res.string.cd_prev), size = 34.dp, tint = p.text) { controller.previous() }
+        PlainButton(immersive, Res.drawable.ic_prev, stringResource(Res.string.cd_prev), size = 34.dp, tint = p.text) { controller.previous() }
         PlayOrb(NowPlaying.isPlaying, 80.dp, enabled = !Together.isGuest) { if (controller.isPlaying) controller.pause() else controller.play() }
-        PlainButton(Res.drawable.ic_next, stringResource(Res.string.cd_next), size = 34.dp, tint = p.text) { controller.next() }
+        PlainButton(immersive, Res.drawable.ic_next, stringResource(Res.string.cd_next), size = 34.dp, tint = p.text) { controller.next() }
         Box(contentAlignment = Alignment.Center) {
-            PlainButton(
+            PlainButton(immersive, 
                 Res.drawable.ic_repeat,
                 stringResource(Res.string.cd_repeat),
                 tint = if (repeat != REPEAT_OFF) p.accent else p.text2,
@@ -525,13 +538,13 @@ private fun Transport(controller: QueuePlayer) {
 }
 
 @Composable
-private fun PlainButton(icon: DrawableResource, label: String, size: androidx.compose.ui.unit.Dp = 24.dp, tint: Color, dot: Boolean = false, enabled: Boolean = !Together.isGuest, onClick: () -> Unit) {
+private fun PlainButton(immersive: Boolean, icon: DrawableResource, label: String, size: androidx.compose.ui.unit.Dp = 24.dp, tint: Color, dot: Boolean = false, enabled: Boolean = !Together.isGuest, onClick: () -> Unit) {
     val p = LocalGlass.current
     Box(
         Modifier.size(56.dp).graphicsLayer { alpha = if (enabled) 1f else 0.35f }.clip(CircleShape).pressable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(painterResource(icon), label, tint = tint, modifier = Modifier.size(size))
+        Icon(painterResource(icon), label, tint = tint, modifier = Modifier.size(size).artworkHalo(immersive, tint))
         if (dot) {
             Box(
                 Modifier
@@ -566,7 +579,7 @@ private fun BottomDock(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         DockAction(Res.drawable.ic_lyrics, stringResource(Res.string.dock_lyrics), enabled = lyrics, onClick = onLyrics)
-        DockAction(Res.drawable.ic_mix, stringResource(Res.string.dock_radio), active = radioBusy, enabled = !radioBusy && !Together.isGuest, onClick = onRadio)
+        DockAction(Res.drawable.ic_mix, stringResource(Res.string.dock_radio), active = radioBusy || (NowPlaying.autoContinue && LocalRadio.trackRadioSeed != null), enabled = !radioBusy && !Together.isGuest, onClick = onRadio)
         DockAction(Res.drawable.ic_equalizer, stringResource(Res.string.equalizer), active = eqOn, onClick = onEq)
         DockAction(
             if (disliked) Res.drawable.ic_thumb_down_filled else Res.drawable.ic_thumb_down,
@@ -646,7 +659,7 @@ private fun QueueSheet(controller: QueuePlayer, onDismiss: () -> Unit) {
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(item.displayTitle, style = GlassType.rowTitle.copy(fontSize = 14.sp), color = if (isCurrent) p.accent else p.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(item.user?.username ?: "", style = GlassType.small, color = p.text2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(item.displayArtist, style = GlassType.small, color = p.text2, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         if (!isCurrent) {
                             Box(
@@ -671,8 +684,14 @@ private fun ImmersiveBackdrop(model: Any?) {
             model = model,
             contentDescription = null,
             contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-            modifier = Modifier.fillMaxSize().graphicsLayer { scaleX = 1.08f; scaleY = 1.08f },
+            modifier = Modifier.fillMaxSize().immersiveZoom(108),
         )
+    }
+}
+
+@Composable
+private fun ImmersiveVeil() {
+    val p = LocalGlass.current
         Box(
             Modifier.fillMaxSize().background(
                 Brush.verticalGradient(
@@ -683,5 +702,4 @@ private fun ImmersiveBackdrop(model: Any?) {
                 ),
             ),
         )
-    }
 }

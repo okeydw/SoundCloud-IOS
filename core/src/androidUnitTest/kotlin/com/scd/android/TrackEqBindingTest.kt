@@ -4,6 +4,25 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class TrackEqBindingTest {
+    @Test fun savingInCarModeRestoresTheTrackPresetAfterDisconnect() {
+        Prefs.init(MemorySettings())
+        Prefs.activateTrackEq("car-song")
+        try {
+            EqPresets.applyCar(EqPresets.OFF)
+            Prefs.changePitchSemitones(2f)
+            Prefs.bindTrackEq("car-song", true)
+            assertTrue(Prefs.trackEqSaved)
+            assertFalse(Prefs.trackEqActive)
+            EqPresets.restoreCar()
+            assertTrue(Prefs.trackEqSaved)
+            assertTrue(Prefs.trackEqActive)
+            assertEquals(2f, Prefs.pitchSemitones, 0f)
+        } finally {
+            EqPresets.restoreCar()
+            Prefs.activateTrackEq(null)
+        }
+    }
+
     @Test fun speedAndPitchAreBoundToTheTrackAndExplicitlyResaved() {
         Prefs.init(MemorySettings())
         val rate = Prefs.playbackRate

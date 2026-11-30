@@ -405,6 +405,13 @@ class ScDataSource(private val client: OkHttpClient) : BaseDataSource(true) {
             seen.add(pinned)
             yield(pinned)
         }
+        if (isStream) {
+            val base = if (Prefs.star && isGoPlus(urn)) Endpoints.STREAM_STAR + "/stream/" + requested.substringAfter("/stream/") else requested
+            for (tier in QualityLadder.upperTiers(QualityLadder.wanted())) {
+                val url = QualityLadder.tierUrl(base, tier)
+                if (seen.add(url)) yield(url)
+            }
+        }
         val remembered = urn?.let { resolvedAlt[it] }
         if (remembered != null && seen.add(remembered)) yield(remembered)
 
@@ -417,7 +424,8 @@ class ScDataSource(private val client: OkHttpClient) : BaseDataSource(true) {
             starHq(requested)?.let { if (seen.add(it)) yield(it) }
         }
 
-        if (seen.add(requested)) yield(requested)
+        val standard = if (isStream) QualityLadder.tierUrl(requested, Quality.SQ) else requested
+        if (seen.add(standard)) yield(standard)
         if (!isStream) return@sequence
 
         for (url in escalation(requested)) {

@@ -22,13 +22,20 @@ import platform.UIKit.UIImage
 class IosPlayer : QueuePlayer {
     private enum class Reason { AUTO, SEEK, REPEAT, LIST, ERROR }
 
-    private val av = AVQueuePlayer()
+    private var av = AVQueuePlayer()
+    private var overlapPlayer: AVQueuePlayer? = null
+    private var preloadRate = SpeedPitch.RATE_DEFAULT
+    private var overlapStartLeft = 0L
+    private var overlapGain = 1f
     private val scope = MainScope()
     private val tracks = ArrayList<Track>()
     private var preItem: AVPlayerItem? = null
     private var preUrn: String? = null
     private var preIndex = -1
     private var preFile: String? = null
+    private var streamPreload: Job? = null
+    private var streamCandidate: String? = null
+    private var preQuality: Quality? = null
     private var idleTicks = 0
     private var cur = 0
     private var pendingPos = 0L
@@ -38,6 +45,7 @@ class IosPlayer : QueuePlayer {
     private var filePath: String? = null
     private var streamed = false
     private var forceFile = false
+    private var analysisStreamFallback: String? = null
     private var activeItem: AVPlayerItem? = null
     private var retriedUrn: String? = null
     private var prefetchUrn: String? = null
@@ -90,6 +98,7 @@ class IosPlayer : QueuePlayer {
             val type = (n?.userInfo?.get(AVAudioSessionInterruptionTypeKey) as? NSNumber)?.unsignedLongValue
             if (type == 1uL) {
                 interruptedWhilePlaying = isPlaying || (pendingReplay != null && wantPlay)
+                overlapPlayer?.pause()
                 sessionActive = false
             } else if (interruptedWhilePlaying) {
                 interruptedWhilePlaying = false
@@ -98,7 +107,17 @@ class IosPlayer : QueuePlayer {
             }
         }
         remoteCommands()
+        scope.launch { androidx.compose.runtime.snapshotFlow { Prefs.hideTitleArtists }.collect { updateNowPlaying() } }
         scope.launch { tick() }
+        scope.launch {
+            while (true) {
+                if (overlapPlayer != null) {
+                    mixOverlap()
+                    av.volume = volumeAt(positionMs, durationMs)
+                }
+                delay(if (overlapPlayer == null) 250 else 50)
+            }
+        }
     }
 
     override val itemCount: Int get() = tracks.size
@@ -152,7 +171,8 @@ class IosPlayer : QueuePlayer {
     }
 
     private fun rebuildOrder() {
-        dropPreload()
+        val index = nextIndex
+        if (preItem != null && preUrn == urnAt(index)) preIndex = index else dropPreload()
     }
 
     override fun setTracks(tracks: List<Track>, index: Int, positionMs: Long) {
@@ -192,9 +212,10 @@ class IosPlayer : QueuePlayer {
 
     private var appliedRate = Float.NaN
     private var appliedPitchMode: String? = null
-    private var appliedPitchActive = false
+    private var activePitch: IosPitch? = null
+    private var prePitch: IosPitch? = null
 
-    private fun pitchAlgorithm() = if (Prefs.pitchMode == SpeedPitch.MODE_AUTO) {
+    private fun pitchAlgorithm(mode: String = Prefs.pitchMode) = if (mode == SpeedPitch.MODE_AUTO) {
         AVAudioTimePitchAlgorithmVarispeed
     } else {
         AVAudioTimePitchAlgorithmSpectral
@@ -203,32 +224,32 @@ class IosPlayer : QueuePlayer {
     private fun applySpeedPitch() {
         val rate = SpeedPitch.clampRate(Prefs.playbackRate)
         val mode = Prefs.pitchMode
-        val pitchActive = updatePitchSetting()
-        if (appliedPitchActive != pitchActive) {
-            appliedPitchActive = pitchActive
-            val path = filePath
-            if (av.currentItem != null && !loading && path != null) {
-                pendingPos = positionMs
-                dropPreload()
-                startFile(path)
-            }
+        val cents = pitchCents()
+        val pitch = activePitch
+        val path = filePath
+        val needsTap = (cents != 0f) != (pitch != null)
+        val retry = pitch != null && pitch.failure != 0 && pitch.cents != cents
+        if (path != null && av.currentItem != null && !loading && (needsTap || retry)) {
+            pendingPos = positionMs
+            dropPreload()
+            startFile(path)
+        } else {
+            pitch?.cents = cents
         }
         if (appliedRate == rate && appliedPitchMode == mode) return
         val algorithm = pitchAlgorithm()
         av.currentItem?.audioTimePitchAlgorithm = algorithm
-        preItem?.audioTimePitchAlgorithm = algorithm
         if (wantPlay && pendingReplay == null && av.currentItem != null) av.playImmediatelyAtRate(rate)
         appliedRate = rate
         appliedPitchMode = mode
         updateNowPlaying()
     }
 
-    private fun updatePitchSetting(): Boolean {
-        IosPitch.cents = if (Prefs.pitchMode == SpeedPitch.MODE_MANUAL && SpeedPitch.manualPitchSupported) {
-            SpeedPitch.clampSemitones(Prefs.pitchSemitones) * 100f
-        } else 0f
-        return IosPitch.cents != 0f
-    }
+    private fun pitchCents(): Float = if (Prefs.pitchMode == SpeedPitch.MODE_MANUAL) {
+        SpeedPitch.clampSemitones(Prefs.pitchSemitones) * 100f
+    } else 0f
+
+    private fun newPitch() = pitchCents().takeIf { it != 0f }?.let(::IosPitch)
 
     private fun playAtRate() {
         if (pendingReplay != null) return
@@ -238,11 +259,13 @@ class IosPlayer : QueuePlayer {
 
     override fun pause() {
         wantPlay = false
+        overlapPlayer?.pause()
         av.pause()
         notifyChanged()
     }
 
     override fun seekTo(positionMs: Long) {
+        dropPreload()
         val item = av.currentItem
         if (item == null || loading) {
             pendingPos = positionMs
@@ -369,23 +392,39 @@ class IosPlayer : QueuePlayer {
     }
 
     private fun stopItem() {
+        dropPreload()
         pendingReplay = null
         activeItem = null
+        activePitch = null
         streamed = false
         loadJob?.cancel()
         loading = false
         av.pause()
         av.removeAllItems()
         preItem = null
+        prePitch = null
         preUrn = null
         preIndex = -1
         preFile = null
     }
 
     private fun dropPreload() {
+        streamPreload?.cancel()
+        streamPreload = null
+        streamCandidate = null
+        preQuality = null
         val item = preItem ?: return
-        runCatching { av.removeItem(item) }
+        val second = overlapPlayer
+        if (second != null) {
+            second.pause()
+            second.removeAllItems()
+            overlapPlayer = null
+            overlapStartLeft = 0L
+            overlapGain = 1f
+            av.volume = volumeAt(positionMs, durationMs)
+        } else if (av.items().contains(item)) av.removeItem(item)
         preItem = null
+        prePitch = null
         preUrn = null
         preIndex = -1
         preFile = null
@@ -396,45 +435,122 @@ class IosPlayer : QueuePlayer {
         val n = nextIndex
         val t = tracks.getOrNull(n) ?: return
         if (n == cur) return
-        val path = Downloads.readyLocal(t) ?: StreamFiles.readyCached(t) ?: return
-        val item = newItem(path)
-        if (!av.canInsertItem(item, afterItem = av.currentItem)) return
-        av.insertItem(item, afterItem = av.currentItem)
+        if (overlapEnabled() && (Dislikes.isDisliked(t.urn) ||
+                AudioProfiles.playbackEnd(currentUrn, durationMs) - positionMs > Prefs.crossfadeSeconds * 1000L + 8_000)) return
+        val (nextEq, settings) = Prefs.nextTrackPlayback(t.urn)
+        val cents = if (settings.pitchMode == SpeedPitch.MODE_MANUAL) settings.semitones * 100f else 0f
+        fun nextPitch() = cents.takeIf { it != 0f }?.let(::IosPitch)
+        preloadRate = settings.rate
+        val path = Downloads.readyLocal(t) ?: StreamFiles.readyCached(t)
+        if (path != null) {
+            val pitch = nextPitch()
+            prepareNext(n, t, newItem(path, pitch, t.urn), path, pitch)
+        } else if (overlapEnabled() && (Downloads.isDownloaded(t.urn) || !Prefs.offline) && streamCandidate != t.urn) {
+            streamCandidate = t.urn
+            val from = currentUrn
+            val session = Api.sessionId
+            streamPreload?.cancel()
+            streamPreload = scope.launch {
+                fun stillNext() = overlapEnabled() && wantPlay && currentUrn == from && Api.sessionId == session &&
+                    nextIndex == n && urnAt(n) == t.urn && preItem == null
+                val local = try {
+                    Downloads.playablePath(t, allowNetworkRepair = false) ?: if (nextEq || cents != 0f || measureEnabled) StreamFiles.get(t) else null
+                }
+                    catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                    catch (_: Exception) { null }
+                if (!stillNext()) return@launch
+                if (local != null) {
+                    val pitch = nextPitch()
+                    prepareNext(n, t, newItem(local, pitch, t.urn), local, pitch)
+                    return@launch
+                }
+                if (Prefs.offline || nextEq || cents != 0f || measureEnabled) return@launch
+                val src = try { StreamFiles.streamingSource(t) }
+                    catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                    catch (_: Exception) { null }
+                if (src == null || !stillNext() || Prefs.offline) return@launch
+                val item = AVPlayerItem.playerItemWithURL(src.first).also { it.audioTimePitchAlgorithm = pitchAlgorithm() }
+                preQuality = src.second
+                prepareNext(n, t, item, null, null)
+            }
+        }
+    }
+
+    private fun prepareNext(n: Int, t: Track, item: AVPlayerItem, path: String?, pitch: IosPitch?) {
+        item.audioTimePitchAlgorithm = pitchAlgorithm(Prefs.nextTrackPlayback(t.urn).second.pitchMode)
+        if (overlapEnabled()) {
+            overlapPlayer = AVQueuePlayer().also {
+                it.volume = 0f
+                it.actionAtItemEnd = AVPlayerActionAtItemEndPause
+                it.insertItem(item, afterItem = null)
+            }
+        } else {
+            if (!av.canInsertItem(item, afterItem = av.currentItem)) return
+            av.insertItem(item, afterItem = av.currentItem)
+        }
         preItem = item
+        prePitch = pitch
         preUrn = t.urn
         preIndex = n
         preFile = path
     }
 
-    private fun advanceToPreloaded(): Boolean {
+    private fun advanceToPreloaded(reason: Reason = Reason.AUTO): Boolean {
         val item = preItem ?: return false
         val n = preIndex
         if (preUrn == null || urnAt(n) != preUrn) {
             dropPreload()
             return false
         }
+        val second = overlapPlayer
+        if (second != null) {
+            if (second.currentItem != item || item.status != AVPlayerItemStatusReadyToPlay) {
+                dropPreload()
+                return false
+            }
+            av.pause()
+            av.removeAllItems()
+            av = second
+            overlapPlayer = null
+            overlapStartLeft = 0L
+            overlapGain = 1f
+            av.volume = volumeAt(positionMs, durationMs)
+            configureEndAction(repeatMode)
+        }
         val prevUrn = currentUrn
-        noteTransition(Reason.AUTO)
+        val prevPos = evPos
+        noteTransition(reason)
         cur = n
         Prefs.activateTrackEq(currentUrn)
         activeItem = item
-        streamed = false
+        activePitch = prePitch
+        streamed = preFile == null
+        preQuality?.let { ServedQuality.record(tracks[n].urn, it) }
+        preQuality = null
+        streamCandidate = null
         forceFile = false
         filePath = preFile
         pendingPos = 0L
         recordedDuration = null
         retriedUrn = null
         preItem = null
+        prePitch = null
         preUrn = null
         preIndex = -1
         preFile = null
         evUrn = currentUrn
-        if (av.currentItem != item) {
+        if (second == null && av.currentItem != item) {
             av.removeAllItems()
             av.insertItem(item, afterItem = null)
         }
-        if (wantPlay) playAtRate()
-        if (prevUrn != null && prevUrn != currentUrn) WaveFeedback.positive(prevUrn)
+        if (wantPlay) {
+            if (second == null || av.timeControlStatus != AVPlayerTimeControlStatusPlaying ||
+                av.rate != SpeedPitch.clampRate(Prefs.playbackRate)) playAtRate() else applySpeedPitch()
+        }
+        if (prevUrn != null && prevUrn != currentUrn) {
+            if (reason == Reason.AUTO) WaveFeedback.positive(prevUrn)
+            if (reason == Reason.SEEK && prevPos < 30_000L) WaveFeedback.negative(prevUrn)
+        }
         val urn = currentUrn
         if (urn != null && Dislikes.isDisliked(urn) && nextIndex >= 0) {
             Logs.add("player", "disliked → skip")
@@ -447,6 +563,7 @@ class IosPlayer : QueuePlayer {
     }
 
     private fun transition(index: Int, reason: Reason, positionMs: Long) {
+        if (reason == Reason.SEEK && positionMs == 0L && overlapStartLeft > 0L && index == preIndex && advanceToPreloaded(reason)) return
         forceFile = false
         val prevUrn = currentUrn
         val prevPos = evPos
@@ -503,23 +620,30 @@ class IosPlayer : QueuePlayer {
         }
         val urn = t.urn
         val session = Api.sessionId
+        if (analysisStreamFallback != urn) analysisStreamFallback = null
         notifyChanged()
         loadJob = scope.launch {
             val path = try {
                 val saved = Downloads.playablePath(t)
-                if (saved == null && !forceFile && StreamFiles.cached(urn) == null) {
+                suspend fun startStream(): Boolean {
+                    if (Prefs.offline) return false
                     val source = try { StreamFiles.streamingSource(t) }
                     catch (e: kotlinx.coroutines.CancellationException) { throw e }
                     catch (_: Exception) { null }
-                    if (currentUrn != urn || Api.sessionId != session) return@launch
-                    if (source != null) {
-                        streamed = true
-                        ServedQuality.record(urn, source.second)
-                        startItem(AVPlayerItem.playerItemWithURL(source.first).also { it.audioTimePitchAlgorithm = pitchAlgorithm() })
-                        return@launch
-                    }
+                    if (currentUrn != urn || Api.sessionId != session) return true
+                    if (source == null) return false
+                    streamed = true
+                    ServedQuality.record(urn, source.second)
+                    startItem(AVPlayerItem.playerItemWithURL(source.first).also { it.audioTimePitchAlgorithm = pitchAlgorithm() })
+                    return true
                 }
-                saved ?: StreamFiles.get(t)
+                if (saved == null && !forceFile && !measureEnabled && StreamFiles.cached(urn) == null && startStream()) return@launch
+                val file = saved ?: StreamFiles.get(t)
+                if (file == null && measureEnabled && !Prefs.eqEnabled && (Prefs.pitchMode != SpeedPitch.MODE_MANUAL || Prefs.pitchSemitones == 0f) && analysisStreamFallback != urn) {
+                    analysisStreamFallback = urn
+                    if (startStream()) return@launch
+                }
+                file
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -564,17 +688,17 @@ class IosPlayer : QueuePlayer {
         }
     }
 
-    private fun newItem(path: String): AVPlayerItem =
+    private fun newItem(path: String, pitch: IosPitch?, urn: String?): AVPlayerItem =
         AVPlayerItem.playerItemWithURL(NSURL.fileURLWithPath(path)).also {
             it.audioTimePitchAlgorithm = pitchAlgorithm()
-            IosEq.attach(it, pitchEnabled = updatePitchSetting())
+            IosEq.attach(it, pitch, urn)
         }
 
     private fun startFile(path: String) {
-        appliedPitchActive = updatePitchSetting()
+        activePitch = newPitch()
         filePath = path
         streamed = false
-        startItem(newItem(path))
+        startItem(newItem(path, activePitch, currentUrn))
     }
 
     private fun startItem(item: AVPlayerItem) {
@@ -583,9 +707,11 @@ class IosPlayer : QueuePlayer {
         av.removeAllItems()
         av.insertItem(item, afterItem = null)
         av.volume = volumeAt(pendingPos, durationMs)
-        if (pendingPos > 0L) av.seekToTime(CMTimeMakeWithSeconds(pendingPos / 1000.0, 1000))
         loading = false
-        if (wantPlay) playAtRate()
+        if (pendingPos > 0L) {
+            av.pause()
+            seekForReplay(item, pendingPos)
+        } else if (wantPlay) playAtRate()
         notifyChanged()
     }
 
@@ -703,11 +829,73 @@ class IosPlayer : QueuePlayer {
     private fun volumeAt(position: Long, duration: Long): Float {
         val left = if (duration > 0) (duration - position).coerceAtLeast(0L) else -1L
         val timer = SleepTimer.gain(trackLeftMs = left)
-        if (!Prefs.crossfade || duration <= 0) return timer
-        val fade = minOf(Prefs.crossfadeSeconds * 1000f, duration / 3f).coerceAtLeast(300f)
-        val fadeIn = position / (fade / 2).coerceIn(400f, 6000f)
-        val fadeOut = if (nextIndex >= 0) left / fade else 1f
-        return timer * minOf(fadeIn, fadeOut).coerceIn(0f, 1f)
+        return timer * overlapGain
+    }
+
+    private fun overlapEnabled() = Prefs.crossfade && repeatMode != REPEAT_ONE &&
+        !SleepTimer.endOfTrack && Together.room == null
+
+    private fun mixOverlap() {
+        if (preItem != null && (overlapEnabled() != (overlapPlayer != null) || preUrn != urnAt(nextIndex))) {
+            dropPreload()
+        }
+        val second = overlapPlayer ?: return
+        val item = preItem ?: return
+        val left = AudioProfiles.playbackEnd(currentUrn, durationMs) - positionMs
+        val seconds = CMTimeGetSeconds(item.duration)
+        if (!seconds.isFinite() || seconds <= 0 || item.status != AVPlayerItemStatusReadyToPlay) return
+        val nextDuration = (seconds * 1000).toLong()
+        val track = tracks.getOrNull(preIndex) ?: return
+        if (preFile == null && AudioCompleteness.rejection(nextDuration, 0, track.displayDuration) != null) {
+            dropPreload()
+            streamCandidate = track.urn
+            return
+        }
+        val window = minOf(Prefs.crossfadeSeconds * 1000L, durationMs / 3, nextDuration / 3)
+        if (left <= 0 || av.currentItem == null) return
+        val finishingOverlap = overlapStartLeft > 0L && left <= 150L
+        if (!wantPlay || (!isPlaying && !finishingOverlap) || (left > window && overlapStartLeft == 0L)) {
+            if (second.rate != 0f) second.pause()
+            return
+        }
+        if (overlapStartLeft == 0L && second.rate == 0f && Prefs.skipEdgeSilence) {
+            val lead = AudioProfiles.get(track.urn)?.takeIf { it.matches(nextDuration) }?.lead ?: 0L
+            if (lead > 0L && CMTimeGetSeconds(second.currentTime()) < (lead - 250L) / 1000.0)
+                second.seekToTime(CMTimeMakeWithSeconds(lead / 1000.0, 1000))
+        }
+        val rate = preloadRate
+        if (second.rate != rate) second.playImmediatelyAtRate(rate)
+        if (second.timeControlStatus != AVPlayerTimeControlStatusPlaying) return
+        if (overlapStartLeft == 0L) overlapStartLeft = left
+        val progress = (1f - left.toFloat() / overlapStartLeft).coerceIn(0f, 1f)
+        overlapGain = crossfadeGain(1f - progress, Prefs.crossfadeCurve)
+        second.volume = SleepTimer.gain(trackLeftMs = left) * crossfadeGain(progress, Prefs.crossfadeCurve)
+    }
+
+    private val measureEnabled get() = Prefs.normalizeVolume || Prefs.skipEdgeSilence
+    private var measuredUrn: String? = null
+    private var measuredFile: String? = null
+    private var measuredNext: String? = null
+    private var analysis: Job? = null
+
+    private fun refreshAnalysis() {
+        val urn = if (measureEnabled) currentUrn else null
+        val path = if (urn != null) filePath else null
+        val nextPath = if (urn != null) preFile else null
+        if (urn == measuredUrn && path == measuredFile && nextPath == measuredNext) return
+        analysis?.cancel()
+        measuredUrn = urn
+        measuredFile = path
+        measuredNext = nextPath
+        if (urn == null || path == null) return
+        val next = preUrn
+        analysis = scope.launch {
+            try {
+                measureIosAudio(urn, path)
+                if (next != null && nextPath != null) measureIosAudio(next, nextPath)
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) { Logs.add("audio", "analysis: " + e::class.simpleName) }
+        }
     }
 
     private suspend fun tick() {
@@ -719,16 +907,15 @@ class IosPlayer : QueuePlayer {
             }
             if (SleepTimer.endOfTrack && preItem != null) dropPreload()
             av.volume = volumeAt(positionMs, durationMs)
-            if (streamed && (Prefs.eqEnabled || (Prefs.pitchMode == SpeedPitch.MODE_MANUAL && Prefs.pitchSemitones != 0f))) {
+            if (streamed && ((measureEnabled && analysisStreamFallback != currentUrn) || Prefs.eqEnabled || (Prefs.pitchMode == SpeedPitch.MODE_MANUAL && Prefs.pitchSemitones != 0f))) {
                 pendingPos = positionMs
                 forceFile = true
                 load()
             }
-            val pitchFailure = IosPitch.failure
-            if (pitchFailure != 0 && SpeedPitch.manualPitchSupported) {
-                SpeedPitch.manualPitchSupported = false
-                IosPitch.cents = 0f
-                Logs.add("player", "independent pitch disabled: AudioUnit $pitchFailure")
+            val pitch = activePitch
+            if (pitch != null && pitch.failure != 0 && !pitch.reported) {
+                pitch.reported = true
+                Logs.add("player", "independent pitch unavailable for this track: AudioUnit ${pitch.failure}")
                 Toasts.show(Strings.get("pitch_processing_failed"))
             }
             applySpeedPitch()
@@ -743,12 +930,21 @@ class IosPlayer : QueuePlayer {
                             onItemError("short network preview")
                             continue
                         }
+                        tracks.getOrNull(cur)?.let(TrackVisuals::afterAudio)
                         recordedDuration = currentUrn
                         DurationCache.record(currentUrn, (length * 1000).toLong())
                     }
                 }
             }
+            refreshAnalysis()
             val playing = isPlaying
+            if (Prefs.skipEdgeSilence && playing && !loading) {
+                AudioProfiles.get(currentUrn)?.jump(positionMs, durationMs)?.let { target ->
+                    val t = CMTimeMakeWithSeconds(target / 1000.0, 1000)
+                    val zero = CMTimeMake(0, 1)
+                    av.seekToTime(t, toleranceBefore = zero, toleranceAfter = zero)
+                }
+            }
             if (wantPlay && !loading && !hasFailed && tracks.isNotEmpty() && av.currentItem == null) {
                 if (++idleTicks >= 3) onEnded()
             } else {
@@ -902,7 +1098,7 @@ class IosPlayer : QueuePlayer {
         }
         val info = HashMap<Any?, Any?>()
         info[MPMediaItemPropertyTitle] = t.displayTitle
-        info[MPMediaItemPropertyArtist] = t.user?.username ?: ""
+        info[MPMediaItemPropertyArtist] = t.displayArtist
         if (duration > 0L) info[MPMediaItemPropertyPlaybackDuration] = duration / 1000.0
         info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = positionMs / 1000.0
         info[MPNowPlayingInfoPropertyPlaybackRate] = if (isPlaying) av.rate.toDouble() else 0.0

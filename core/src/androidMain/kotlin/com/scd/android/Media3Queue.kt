@@ -68,7 +68,7 @@ fun NowPlaying.sync(c: MediaController) {
     val md = c.currentMediaItem?.mediaMetadata
     androidx.compose.runtime.snapshots.Snapshot.withMutableSnapshot {
         urn = c.currentMediaItem?.mediaId
-        title = md?.title?.toString() ?: ""
+        track = c.currentMediaItem?.toTrackOrNull()
         artist = md?.artist?.toString() ?: ""
         artistUrn = md?.extras?.getString("artist_urn")
         artworkUri = md?.artworkUri?.toString()

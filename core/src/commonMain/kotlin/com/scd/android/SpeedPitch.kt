@@ -18,8 +18,6 @@ object SpeedPitch {
     const val MODE_AUTO = "auto"
     const val MODE_MANUAL = "manual"
 
-    var manualPitchSupported = true
-
     fun clampRate(rate: Float): Float {
         if (!rate.isFinite()) return RATE_DEFAULT
         return (rate.coerceIn(RATE_MIN, RATE_MAX) * 100f).roundToInt() / 100f
@@ -32,7 +30,7 @@ object SpeedPitch {
 
     fun effectiveSemitones(rate: Float, mode: String, manual: Float): Float =
         if (mode == MODE_MANUAL) {
-            if (manualPitchSupported) clampSemitones(manual) else 0f
+            clampSemitones(manual)
         } else {
             clampSemitones((ln(maxOf(0.01f, rate).toDouble()) / ln(2.0) * 12.0).toFloat())
         }
@@ -42,7 +40,7 @@ object SpeedPitch {
 
     val active: Boolean
         get() = abs(Prefs.playbackRate - RATE_DEFAULT) > 0.001f ||
-            (Prefs.pitchMode == MODE_MANUAL && Prefs.pitchSemitones != 0f && manualPitchSupported)
+            (Prefs.pitchMode == MODE_MANUAL && Prefs.pitchSemitones != 0f)
 
     fun rateLabel(rate: Float): String {
         val hundredths = (clampRate(rate) * 100f).roundToInt()

@@ -89,11 +89,13 @@ class PlaybackService : MediaSessionService() {
 
         player.addListener(object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                Prefs.activateTrackEq(mediaItem?.mediaId)
                 reportListenEvent(mediaItem?.mediaId, reason)
                 historyJob?.cancel()
                 if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) lastReportedUrn = null
                 updateCustomLayout()
                 if (player.isPlaying) {
+                    player.currentMediaItem?.toTrackOrNull()?.let(TrackVisuals::afterAudio)
                     watchForHistory(player)
                     prefetchNext(player)
                 }
@@ -113,6 +115,7 @@ class PlaybackService : MediaSessionService() {
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (isPlaying) {
+                    player.currentMediaItem?.toTrackOrNull()?.let(TrackVisuals::afterAudio)
                     watchForHistory(player)
                     prefetchNext(player)
                     startTracker(player)
@@ -338,7 +341,7 @@ class PlaybackService : MediaSessionService() {
             prefetchWriter = writer
             val started = System.currentTimeMillis()
             runCatching { writer.cache() }
-                .onSuccess { Logs.add("player", "next track cached in ${(System.currentTimeMillis() - started) / 1000}s") }
+                .onSuccess { item.toTrackOrNull()?.let(TrackVisuals::afterAudio); Logs.add("player", "next track cached in ${(System.currentTimeMillis() - started) / 1000}s") }
                 .onFailure { if (it !is InterruptedException) prefetchedUrn = null }
             prefetchWriter = null
         }
@@ -395,6 +398,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        Prefs.activateTrackEq(null)
         prefetchWriter?.cancel()
         brain?.stop()
         brain = null

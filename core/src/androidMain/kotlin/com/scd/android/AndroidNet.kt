@@ -86,6 +86,9 @@ class OkHttpEngine : HttpEngine {
     private fun build(p: HttpProfile): OkHttpClient {
         val http = AndroidNet.http
         return when (p) {
+            HttpProfile.GATEWAY -> OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
+                .retryOnConnectionFailure(false).protocols(listOf(okhttp3.Protocol.HTTP_1_1))
+                .callTimeout(20, TimeUnit.SECONDS).build()
             HttpProfile.BASE -> http
             HttpProfile.API -> http.newBuilder()
                 .callTimeout(60, TimeUnit.SECONDS)

@@ -35,10 +35,9 @@ object Endpoints {
 
     private const val RELAY_ZONE = "relay.scnative.dev"
     private const val MAX_RELAY = 16
-    private val DEFAULT_RELAYS = listOf("r1", "r2")
+    private val DEFAULT_RELAYS = listOf("r1", "r2", "r3", "r4")
 
-    @Volatile
-    var relayNodes: List<String> = DEFAULT_RELAYS
+    var relayNodes by mutableStateOf(DEFAULT_RELAYS)
         private set
 
     private fun relayHosts(service: String) = relayNodes.map { "https://$service.$it.$RELAY_ZONE" }
@@ -77,7 +76,7 @@ object Endpoints {
     val starApiActive: Boolean get() = Prefs.star && Prefs.apiStar
 
     fun serviceHosts(service: String): List<String> =
-        (listOf(activeNode) + relayNodes).distinct().filter { it.matches(Regex("r\\d{1,2}")) }
+        if (relayMode in ProRelay.nodes) listOf("https://$service.scnative.dev") else (listOf(activeNode) + relayNodes).distinct().filter { it.matches(Regex("r\\d{1,2}")) }
             .map { "https://$service.$it.$RELAY_ZONE" }
             .ifEmpty { DEFAULT_RELAYS.map { "https://$service.$it.$RELAY_ZONE" } }
 
@@ -89,8 +88,7 @@ object Endpoints {
         return serviceHosts("api-star") + main
     }
 
-    @Volatile
-    var apiIndex = 0
+    var apiIndex by androidx.compose.runtime.mutableIntStateOf(0)
         private set
 
     @Volatile
@@ -113,7 +111,7 @@ object Endpoints {
         apiIndex = sp.getInt("api2", 0).coerceIn(0, apiHosts.lastIndex)
         streamIndex = sp.getInt("stream2", 0).coerceIn(0, streamHosts.lastIndex)
         imageIndex = sp.getInt("image2", 0).coerceIn(0, imageHosts.lastIndex)
-        relayMode = sp.getString("relay_mode", AUTO) ?: AUTO
+        relayMode = sp.getString("relay_mode", AUTO)?.takeUnless { it == DIRECT } ?: AUTO
     }
 
     var relayMode by mutableStateOf(AUTO)
@@ -125,10 +123,10 @@ object Endpoints {
 
     val nodes: List<String> get() = listOf(DIRECT) + relayNodes
 
-    val activeNode: String get() = nodes.getOrElse(apiIndex) { DIRECT }
+    val activeNode: String get() = relayMode.takeIf { it in ProRelay.nodes } ?: nodes.getOrElse(apiIndex) { DIRECT }
 
     fun hostOf(node: String): String =
-        if (node == DIRECT) "api.scnative.dev" else "api.$node.$RELAY_ZONE"
+        if (node in ProRelay.nodes) "$node.pro.scnative.dev" else if (node == DIRECT) "api.scnative.dev" else "api.$node.$RELAY_ZONE"
 
     private fun applyNode(node: String) {
         val i = nodes.indexOf(node)
@@ -160,7 +158,7 @@ object Endpoints {
         var firstByteAt = 0L
         var answered = false
         val served = runCatching {
-            Http.stream(req) { res ->
+            Http.engine.stream(req) { res ->
                 if (res.code !in 200..299) return@stream false
                 answered = true
                 digest = res.header("x-probe-sha256")?.lowercase()
@@ -183,11 +181,14 @@ object Endpoints {
     }
 
     suspend fun choose(node: String) {
+        if (node != AUTO && node !in nodes && node !in ProRelay.nodes) return
         relayMode = node
         if (::sp.isInitialized) sp.edit().putString("relay_mode", node).apply()
         if (node == AUTO) {
             val list = statuses.ifEmpty { measure() }
-            bestNode(list)?.let { applyNode(it) }
+            if (relayMode == AUTO) bestNode(list)?.let { applyNode(it) }
+        } else if (node in ProRelay.nodes) {
+            Logs.add("host", "node → $node.pro.scnative.dev")
         } else {
             applyNode(node)
         }
@@ -199,7 +200,7 @@ object Endpoints {
             val ms = runCatching {
                 val req = HttpRequest("https://${hostOf(node)}/health", profile = HttpProfile.QUICK, forceNetwork = true, discardBody = true)
                 val started = monoNanos()
-                val res = Http.execute(req)
+                val res = Http.engine.execute(req)
                 if (res.isSuccessful) (monoNanos() - started) / 1_000_000 else null
             }.getOrNull()
             if (ms != null) best = minOf(best ?: ms, ms)
@@ -271,7 +272,7 @@ object Endpoints {
     private suspend fun topologyRelays(): List<String>? = withContext(IoDispatcher) {
         for (url in TOPOLOGY_URLS) {
             val nodes = runCatching {
-                val res = Http.execute(HttpRequest(url, profile = HttpProfile.QUICK, forceNetwork = true))
+                val res = Http.engine.execute(HttpRequest(url, profile = HttpProfile.QUICK, forceNetwork = true))
                 if (!res.isSuccessful) null else {
                     val root = kotlinx.serialization.json.Json.parseToJsonElement(res.text())
                     val arr = (root as? kotlinx.serialization.json.JsonObject)?.get("relays") as? kotlinx.serialization.json.JsonArray
@@ -286,7 +287,7 @@ object Endpoints {
 
     private suspend fun relayAlive(n: Int): Boolean = withContext(IoDispatcher) {
         runCatching {
-            Http.execute(HttpRequest("https://api.r$n.$RELAY_ZONE/health", profile = HttpProfile.QUICK, forceNetwork = true, discardBody = true)).isSuccessful
+            Http.engine.execute(HttpRequest("https://api.r$n.$RELAY_ZONE/health", profile = HttpProfile.QUICK, forceNetwork = true, discardBody = true)).isSuccessful
         }.getOrDefault(false)
     }
 
@@ -315,7 +316,7 @@ object Endpoints {
 
     private suspend fun healthy(base: String): Boolean = withContext(IoDispatcher) {
         runCatching {
-            Http.execute(HttpRequest("$base/health", profile = HttpProfile.QUICK, forceNetwork = true, discardBody = true)).isSuccessful
+            Http.engine.execute(HttpRequest("$base/health", profile = HttpProfile.QUICK, forceNetwork = true, discardBody = true)).isSuccessful
         }.getOrDefault(false)
     }
 
@@ -334,8 +335,11 @@ object Endpoints {
     }
 
     suspend fun probeAll() {
+        if (relayMode in ProRelay.nodes) return
         runCatching { discoverRelays() }
+        if (relayMode in ProRelay.nodes) return
         val list = measure()
+        if (relayMode in ProRelay.nodes) return
         val mode = relayMode
         val manual = mode != AUTO && list.any { it.node == mode }
         val target = when {

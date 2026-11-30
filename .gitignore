@@ -22,3 +22,4 @@ docs/features
 *.hprof
 .gradle-cache/
 /HANDOFF.md
+/vendor/discord-social-sdk/

@@ -6,7 +6,9 @@ import androidx.compose.runtime.setValue
 
 object NowPlaying {
     var urn by mutableStateOf<String?>(null)
-    var title by mutableStateOf("")
+    internal var track by mutableStateOf<Track?>(null)
+    val title: String get() = track?.displayTitle.orEmpty()
+    val trackLink: String? get() = track?.permalink_url
     var artist by mutableStateOf("")
     var artistUrn by mutableStateOf<String?>(null)
     var artworkUri by mutableStateOf<String?>(null)
@@ -25,8 +27,8 @@ fun NowPlaying.sync(q: QueuePlayer) {
     val t = q.currentTrack
     androidx.compose.runtime.snapshots.Snapshot.withMutableSnapshot {
         urn = q.currentUrn
-        title = t?.title ?: ""
-        artist = t?.user?.username ?: ""
+        track = t
+        artist = t?.displayArtist.orEmpty()
         artistUrn = t?.user?.urn
         artworkUri = t?.artModel() as? String
         waveformUrl = t?.waveform_url

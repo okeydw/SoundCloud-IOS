@@ -112,6 +112,8 @@ actual object Downloads {
                         locked(lock) { index[track.urn] = track }
                         downloaded = downloaded + track.urn
                         save()
+                        if (YouTubeImport.isYouTube(track.urn)) YoutubeCaptions.afterDownload(track.urn.removePrefix(YouTubeImport.PREFIX))
+                        TrackVisuals.afterAudio(track)
                         WaveCache.prefetch(track.urn, track.waveform_url)
                         Logs.add("download", "${track.title.take(30)} ✓")
                     } else {
@@ -128,6 +130,12 @@ actual object Downloads {
         }
     }
 
+    internal fun videoRevision(urn: String): Int = locked(lock) { revisions[urn] ?: 0 }
+
+    internal suspend fun finishVideoDownload(urn: String, revision: Int, pinned: Boolean, commit: () -> Boolean): Boolean = mutex.withLock {
+        Prefs.videoArtwork && isDownloaded(urn) == pinned && videoRevision(urn) == revision && commit()
+    }
+
     private suspend fun fetch(track: Track): Boolean = withContext(IoDispatcher) {
         val wanted = QualityLadder.downloadWanted()
         val cached = StreamFiles.cached(track.urn)?.let { Fs.readAtomic(it) }
@@ -141,25 +149,48 @@ actual object Downloads {
         true
     }
 
-    private suspend fun saveArtwork(track: Track, recover: Boolean = false) {
+    internal suspend fun storeVisualArtwork(track: Track, pinned: Boolean): Boolean {
+        if (pinned) return saveTrackCover(track)
+        if (artPath(track.urn) != null) return true
+        val dir = StreamFiles.visualDirectory(track.urn)
+        Fs.mkdirs(dir)
+        return saveArtwork(track, recover = true, explicitSave = true, target = "$dir/cover.jpg")
+    }
+
+    actual suspend fun saveTrackCover(track: Track): Boolean = withContext(IoDispatcher) {
+        if (StreamFiles.sizeOf(artFile(track.urn)) > 0L) return@withContext true
+        saveArtwork(track, recover = true, explicitSave = true)
+    }
+
+    @OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
+    private suspend fun saveArtwork(track: Track, recover: Boolean = false, explicitSave: Boolean = false, target: String = artFile(track.urn)): Boolean {
         val source = track.artwork_url?.takeIf { it.isNotBlank() } ?: if (recover && isScUrn(track.urn)) {
             try {
                 val fresh = Api.trackByUrn(track.urn)
-                fresh.artwork_url ?: fresh.user?.avatar_url
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                null
-            }
+                fresh.artwork_url?.takeIf { it.isNotBlank() } ?: fresh.user?.avatar_url
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { null }
         } else null
-        (source ?: track.user?.avatar_url)?.let { art ->
-            runCatching {
-                val big = Api.artworkUrl(art) ?: return@runCatching
-                val (n, v) = Api.imageProxyTarget(big)
-                val img = Http.execute(HttpRequest("${Api.IMAGES_BASE}/?t=${formEncode(v)}", headers = listOf(n to v)))
-                if (img.isSuccessful && img.body.isNotEmpty() && Fs.exists(audioPath(track.urn))) Fs.writeAtomic(artFile(track.urn), img.body)
+        val cached = StreamFiles.visualDirectory(track.urn) + "/cover.jpg"
+        if (target != cached && Fs.exists(cached) && !Fs.exists(target) &&
+            platform.Foundation.NSFileManager.defaultManager.copyItemAtPath(cached, target, null)) return true
+        val candidates = VideoCovers.thumbnails(track.copy(artwork_url = source)).flatMap { url ->
+            if (!ImageRoute.proxied(url)) return@flatMap listOf(url to emptyList<Pair<String, String>>())
+            val (name, value) = Api.imageProxyTarget(url)
+            ImageRoute.candidates(url, formEncode(value)).map { candidate ->
+                candidate to if (candidate == url) emptyList() else listOf(name to value)
             }
         }
+        for ((candidate, headers) in candidates) {
+            val response = try { Http.execute(HttpRequest(candidate, headers = headers)) }
+                catch (e: CancellationException) { throw e }
+                catch (_: Exception) { continue }
+            if (!response.isSuccessful || response.body.isEmpty() || platform.UIKit.UIImage.imageWithData(response.body.toNSData()) == null) continue
+            if (!explicitSave && !Fs.exists(audioPath(track.urn))) return false
+            return try { Fs.writeAtomic(target, response.body); true }
+                catch (_: kotlinx.io.IOException) { false }
+        }
+        return false
     }
 
     private fun storeAudio(urn: String, audio: QualityAudio) {
@@ -186,7 +217,9 @@ actual object Downloads {
         withContext(IoDispatcher) {
             urns.forEach { u ->
                 exts.forEach { e -> Fs.delete("$dir/${base(u)}.$e") }
-                Fs.delete(artFile(u))
+                OfflineCoverVideos.remove(u)
+                YouTubePictures.remove(u)
+                if (!Likes.isLiked(u)) Fs.delete(artFile(u))
                 qualityStore.edit().remove(u).apply()
                 locked(lock) { index.remove(u); validated.remove(u); revisions[u] = (revisions[u] ?: 0) + 1 }
             }
@@ -195,9 +228,9 @@ actual object Downloads {
         downloaded = downloaded - urns.toSet()
     }
 
-    actual fun artPath(urn: String): String? = artFile(urn).takeIf { isDownloaded(urn) && Fs.exists(it) }
+    actual fun artPath(urn: String): String? = artFile(urn).takeIf { Fs.exists(it) } ?: (StreamFiles.visualDirectory(urn) + "/cover.jpg").takeIf { Fs.exists(it) }
 
-    actual fun localPath(urn: String): String? = audioPath(urn).takeIf { isDownloaded(urn) }
+    actual fun localPath(urn: String): String? = if (isDownloaded(urn)) audioPath(urn).takeIf { Fs.exists(it) } else null
 
     fun readyLocal(track: Track): String? = locked(lock) {
         val expected = maxOf(track.duration, track.full_duration ?: 0L, DurationCache.get(track.urn))
@@ -300,7 +333,9 @@ actual object Downloads {
                                 currentCoroutineContext().ensureActive()
                                 if (audio.tier.rank > current.rank) {
                                     storeAudio(track.urn, audio)
-                                    WaveCache.prefetch(track.urn, track.waveform_url)
+                                    if (YouTubeImport.isYouTube(track.urn)) YoutubeCaptions.afterDownload(track.urn.removePrefix(YouTubeImport.PREFIX))
+                                    TrackVisuals.afterAudio(track)
+                        WaveCache.prefetch(track.urn, track.waveform_url)
                                     Logs.add("download", "${track.title.take(30)}: ${current.badge} → ${audio.tier.badge}")
                                 }
                             }

@@ -39,7 +39,6 @@ class PlayerBrain(
     private val purgedUrns = java.util.Collections.synchronizedSet(mutableSetOf<String>())
     private val localFailed = java.util.Collections.synchronizedSet(mutableSetOf<String>())
     private val localRetried = java.util.Collections.synchronizedSet(mutableSetOf<String>())
-    private val localSwaps = java.util.Collections.synchronizedSet(mutableSetOf<String>())
 
     private fun swapLocal(urn: String, file: java.io.File, position: Long) {
         val uri = file.toUri()
@@ -201,7 +200,11 @@ class PlayerBrain(
         val position = player.currentPosition
         val mixed = generateSequence(error as Throwable) { it.cause }.take(8).any { it is MixedSourceException }
 
-        if (!noSource && !mixed && httpCode == null && position > 3_000 && resumeRetries < 3) {
+        val item = player.currentMediaItem
+        val urn = item?.mediaId
+        val scheme = item?.localConfiguration?.uri?.scheme?.lowercase()
+        val local = scheme != null && scheme != "http" && scheme != "https"
+        if (!local && !noSource && !mixed && httpCode == null && position > 3_000 && resumeRetries < 3) {
             resumeRetries++
             Logs.add("player", "${error.errorCodeName} at ${position / 1000}s → resume")
             player.seekTo(position)
@@ -210,32 +213,25 @@ class PlayerBrain(
             return
         }
 
-        val item = player.currentMediaItem
-        val urn = item?.mediaId
-        val scheme = item?.localConfiguration?.uri?.scheme?.lowercase()
-        val local = scheme != null && scheme != "http" && scheme != "https"
-        if (urn != null && item != null && local) {
-            val path = item.localConfiguration?.uri?.path
-            val current = Downloads.localFile(urn)
-            if (current != null && path != null && current.path != path && localSwaps.add("$urn ${current.path}")) {
-                Logs.add("player", "${describe(error)} → downloaded file was replaced, reopening ${current.name}")
-                swapLocal(urn, current, position)
-                return
-            }
-            if (current != null && localRetried.add(urn)) {
-                Logs.add("player", "${error.errorCodeName} ${AudioProbe.describe(error)} → reopening downloaded file")
-                swapLocal(urn, current, position)
-                return
-            }
-            if (localFailed.add(urn)) {
-                val file = Downloads.fileFor(urn)
-                Logs.add("player", "${describe(error)} → downloaded file unplayable (${file.length() / 1024} KB, audio ${Downloads.looksLikeAudio(file)}) → stream, re-downloading")
-                redownload(urn)
+        if (urn != null && local) {
+            scope.launch(Dispatchers.Main) {
+                val current = withContext(Dispatchers.IO) { Downloads.localFile(urn) }
+                if (player.currentMediaItem != item || !player.playWhenReady || player.playerError !== error) return@launch
+                if (current != null && localRetried.add(urn)) {
+                    swapLocal(urn, current, position)
+                    return@launch
+                }
+                if (Prefs.offline) {
+                    player.pause()
+                    return@launch
+                }
+                if (localFailed.add(urn) && current != null &&
+                    error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED) redownload(urn)
+                Logs.add("player", "${describe(error)} → trying stream")
                 player.replaceMediaItem(player.currentMediaItemIndex, item.buildUpon().setUri(Api.streamUrl(urn)).build())
                 player.prepare()
-                player.play()
-                return
             }
+            return
         }
 
         if (!noSource && urn != null && !local && purgedUrns.add(urn)) {
@@ -270,8 +266,9 @@ class PlayerBrain(
             val pos = player.currentPosition
             val rebuilt = (0 until player.mediaItemCount).map { i ->
                 val mi = player.getMediaItemAt(i)
-                val file = if (Downloads.isDownloaded(mi.mediaId) && mi.mediaId !in localFailed) Downloads.fileFor(mi.mediaId).takeIf { it.exists() } else null
-                mi.buildUpon().setUri(file?.toUri() ?: Api.streamUrl(mi.mediaId).toUri()).build()
+                val uri = if (Downloads.isDownloaded(mi.mediaId) && mi.mediaId !in localFailed) downloadUri(mi.mediaId)
+                    else Api.streamUrl(mi.mediaId).toUri()
+                mi.buildUpon().setUri(uri).build()
             }
             player.setMediaItems(rebuilt, idx, pos)
             player.prepare()
@@ -344,14 +341,18 @@ class PlayerBrain(
         if (!ScDataSource.isSnippetLength(actual)) return
         if (local) {
             if (expected <= 45_000L || actual >= expected - 5_000L || !healedUrns.add(urn)) return
-            val file = uri?.path?.let { java.io.File(it) }
             scope.launch(Dispatchers.Main) {
-                val info = withContext(Dispatchers.IO) { file?.let { AudioProbe.inspect(it) } }
-                Logs.add(
-                    "player",
-                    "downloaded file plays as ${actual / 1000}s of ${expected / 1000}s " +
-                        "(${file?.name}, ${(file?.length() ?: 0L) / 1024} KB, samples ${info?.ms?.div(1000) ?: "?"}s, header ${info?.declaredMs?.div(1000) ?: "?"}s) → stream, re-downloading",
-                )
+                val detail = withContext(Dispatchers.IO) {
+                    val file = Downloads.localFile(urn) ?: return@withContext null
+                    val info = AudioProbe.inspect(file)
+                    if (!info.readable) return@withContext null
+                    "${file.name}, ${file.length() / 1024} KB, samples ${info.ms?.div(1000) ?: "?"}s"
+                }
+                if (player.currentMediaItem != item || detail == null || Prefs.offline) {
+                    healedUrns.remove(urn)
+                    return@launch
+                }
+                Logs.add("player", "downloaded file plays as ${actual / 1000}s of ${expected / 1000}s ($detail) → stream, re-downloading")
                 redownload(urn)
                 val i = player.currentMediaItemIndex
                 val cur = player.currentMediaItem

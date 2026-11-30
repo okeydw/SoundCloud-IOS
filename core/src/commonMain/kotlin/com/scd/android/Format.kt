@@ -40,8 +40,12 @@ fun isNewerVersion(latest: String, current: String): Boolean {
     return false
 }
 
-fun Track.artModel(size: String = "t500x500"): Any? =
-    Downloads.artPath(urn)?.let { "file://$it" } ?: Api.artworkUrl(artwork_url, size)
+fun Track.artModel(size: String = "t500x500"): Any? {
+    TrackVisuals.revision(urn)
+    return Downloads.artPath(urn)?.let { "file://$it" } ?: if (urn.startsWith("youtube:tracks:")) {
+        artwork_url?.takeIf { it.startsWith("https://") } ?: VideoCovers.thumbnails(this).lastOrNull()
+    } else Api.artworkUrl(artwork_url, size)
+}
 
 val Track.displayDuration: Long
     get() = maxOf(duration, full_duration ?: 0L, DurationCache.get(urn))

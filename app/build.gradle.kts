@@ -5,7 +5,7 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
 }
 
-val appVersionName = "0.4.7"
+val appVersionName = "0.4.8"
 val appVersionCode = 15
 
 android {

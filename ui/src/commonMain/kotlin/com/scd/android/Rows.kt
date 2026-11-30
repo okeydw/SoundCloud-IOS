@@ -224,6 +224,10 @@ fun PlaylistRowGlass(
                     Spacer(Modifier.width(6.dp))
                     Icon(painterResource(Res.drawable.ic_lock), stringResource(Res.string.playlist_private), tint = p.text2, modifier = Modifier.size(13.dp))
                 }
+                if (Prefs.playlistPinned(playlist.urn)) {
+                    Spacer(Modifier.width(6.dp))
+                    Icon(painterResource(Res.drawable.ic_pin), stringResource(Res.string.playlist_pinned), tint = p.text2, modifier = Modifier.size(14.dp))
+                }
             }
             if (subtitle != null) {
                 Text(subtitle, style = GlassType.small, color = if (syncing) p.accent else p.text2, maxLines = 1, overflow = TextOverflow.Ellipsis)

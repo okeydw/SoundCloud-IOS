@@ -69,7 +69,7 @@ import kotlinx.coroutines.launch
 @Composable
 private fun SettingsPanel(content: @Composable () -> Unit) {
     val skin = LocalSettingsSkin.current
-    if (skin != null) skin.panel(content) else content()
+    if (skin != null) skin.panel(content) else SettingsCard(padding = androidx.compose.foundation.layout.PaddingValues(14.dp)) { content() }
 }
 
 private const val UPLOAD_VISIBLE = false
@@ -105,316 +105,242 @@ actual fun SettingsScreen(
 ) {
     val activity = LocalActivity.current
     val ctx = LocalContext.current
-    var section by remember { mutableStateOf(Sec.ROOT) }
+    var section by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(Sec.ROOT) }
     val scope = rememberCoroutineScope()
     val scanQr = rememberQrScanner()
     var showPushQr by remember { mutableStateOf(false) }
     if (showPushQr) LinkQrDialog(push = true, onDismiss = { showPushQr = false })
-    fun goBack() {
-        section = when (section) {
-            Sec.ADVANCED -> Sec.VISUAL
-            Sec.NETWORK -> Sec.ACCOUNT
-            Sec.IMPORT_SPOTIFY, Sec.IMPORT_YOUTUBE, Sec.IMPORT_YANDEX -> Sec.IMPORT
-            Sec.ROOT -> {
-                onBack()
-                Sec.ROOT
-            }
-            else -> Sec.ROOT
-        }
-    }
-    BackHandler { goBack() }
-
     val skin = LocalSettingsSkin.current
-    val screenTitle = stringResource(
-            when (section) {
-                Sec.ACCOUNT -> R.string.tab_account
-                Sec.VISUAL -> R.string.tab_visual
-                Sec.STORAGE -> R.string.tab_storage
-                Sec.LINKS -> R.string.tab_star
-                Sec.ABOUT -> R.string.tab_about
-                Sec.LOGS -> R.string.tab_logs
-                Sec.ADVANCED -> R.string.tab_advanced
-                Sec.EQUALIZER -> R.string.equalizer
-                Sec.NETWORK -> R.string.relay_section
-                Sec.CAR -> R.string.car_section
-                Sec.IMPORT -> R.string.import_title
-                Sec.IMPORT_SPOTIFY -> R.string.import_sp_title
-                Sec.IMPORT_YOUTUBE -> R.string.import_yt_section
-                Sec.IMPORT_YANDEX -> R.string.import_src_yandex
-                Sec.UPLOAD -> R.string.upload_title
-                else -> R.string.settings
-            },
-        )
+    val pages = listOf(
+        SettingsPage(Sec.ACCOUNT, stringResource(R.string.tab_account), listOfNotNull(username, stringResource(R.string.settings_account_sub)).joinToString(" · "), painterResource(R.drawable.ic_user), 0),
+        SettingsPage(Sec.VISUAL, stringResource(R.string.tab_visual), stringResource(R.string.settings_visual_sub), painterResource(R.drawable.ic_music), 0),
+        SettingsPage(Sec.EQUALIZER, stringResource(R.string.equalizer), stringResource(R.string.eq_sub), painterResource(R.drawable.ic_equalizer), 1),
+        SettingsPage(Sec.STORAGE, stringResource(R.string.tab_storage), stringResource(R.string.settings_storage_sub), painterResource(R.drawable.ic_download), 1),
+        SettingsPage(Sec.IMPORT, stringResource(R.string.import_title), stringResource(R.string.import_sub), painterResource(R.drawable.ic_playlist_import), 1),
+        SettingsPage(Sec.CAR, stringResource(R.string.car_section), stringResource(R.string.car_section_sub), painterResource(R.drawable.ic_play), 1),
+        SettingsPage(Sec.LINKS, stringResource(R.string.tab_star), stringResource(R.string.settings_links_sub), painterResource(R.drawable.ic_share), 2),
+        SettingsPage(Sec.ABOUT, stringResource(R.string.tab_about), stringResource(R.string.settings_system_sub), painterResource(R.drawable.ic_settings), 2),
+        SettingsPage(Sec.LOGS, stringResource(R.string.tab_logs), stringResource(R.string.settings_logs_sub), painterResource(R.drawable.ic_history), 2),
+        SettingsPage(Sec.ADVANCED, stringResource(R.string.tab_advanced), stringResource(R.string.settings_advanced_sub), painterResource(R.drawable.ic_settings), 0, Sec.VISUAL),
+        SettingsPage(Sec.NETWORK, stringResource(R.string.relay_section), stringResource(R.string.relay_section_sub), painterResource(R.drawable.ic_wave), 2, Sec.ACCOUNT),
+        SettingsPage(Sec.IMPORT_SPOTIFY, stringResource(R.string.import_sp_title), "", painterResource(R.drawable.ic_playlist_import), 1, Sec.IMPORT),
+        SettingsPage(Sec.IMPORT_YOUTUBE, stringResource(R.string.import_yt_section), "", painterResource(R.drawable.ic_playlist_import), 1, Sec.IMPORT),
+        SettingsPage(Sec.IMPORT_YANDEX, stringResource(R.string.import_src_yandex), "", painterResource(R.drawable.ic_playlist_import), 1, Sec.IMPORT),
+    ) + if (UPLOAD_VISIBLE && Api.sessionId != null) listOf(SettingsPage(Sec.UPLOAD, stringResource(R.string.upload_title),
+        stringResource(R.string.upload_sub_short), painterResource(R.drawable.ic_upload), 1)) else emptyList()
 
-    Column(Modifier.fillMaxSize()) {
-        if (skin != null) {
-            skin.header(screenTitle) { goBack() }
-        } else {
-        Row(
-            Modifier.fillMaxWidth().padding(vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = { goBack() }) {
-                Icon(painterResource(R.drawable.ic_arrow_back), iconLabel(R.drawable.ic_arrow_back))
-            }
-            Text(
-                screenTitle,
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-            )
-        }
-        }
-
-        if (section == Sec.ROOT) {
-            Column(
-                Modifier
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .padding(vertical = 8.dp),
-            ) {
-                SettingsPanel {
-                SettingsRow(
-                    R.drawable.ic_user,
-                    stringResource(R.string.tab_account),
-                    listOfNotNull(username ?: stringResource(R.string.account_signed_in), stringResource(R.string.settings_account_sub)).joinToString(" • "),
-                ) { section = Sec.ACCOUNT }
-                SettingsRow(R.drawable.ic_music, stringResource(R.string.tab_visual), stringResource(R.string.settings_visual_sub)) { section = Sec.VISUAL }
-                SettingsRow(R.drawable.ic_equalizer, stringResource(R.string.equalizer), stringResource(R.string.eq_sub)) { section = Sec.EQUALIZER }
-                SettingsRow(R.drawable.ic_download, stringResource(R.string.tab_storage), stringResource(R.string.settings_storage_sub)) { section = Sec.STORAGE }
-                SettingsRow(R.drawable.ic_import, stringResource(R.string.import_title), stringResource(R.string.import_sub)) { section = Sec.IMPORT }
-                if (UPLOAD_VISIBLE && Api.sessionId != null) {
-                    SettingsRow(R.drawable.ic_upload, stringResource(R.string.upload_title), stringResource(R.string.upload_sub_short)) { section = Sec.UPLOAD }
+    fun goBack(wide: Boolean) {
+        val parent = pages.firstOrNull { it.id == section }?.parent
+        if (parent != null) section = parent else if (wide || section == Sec.ROOT) onBack() else section = Sec.ROOT
+    }
+    SettingsDirectory(pages, Sec.ROOT, section, { section = it }, features = { androidSettingsFeatures(it) }, header = { title, wide ->
+        BackHandler { goBack(wide) }
+        if (skin != null) skin.header(title) { goBack(wide) } else SettingsDirectoryHeader(title) { goBack(wide) }
+    }) { current ->
+        when (current) {
+            Sec.LINKS -> SettingsPanel {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            val intent = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                                android.content.Intent(
+                                    android.provider.Settings.ACTION_APP_OPEN_BY_DEFAULT_SETTINGS,
+                                    android.net.Uri.parse("package:${ctx.packageName}"),
+                                )
+                            } else {
+                                android.content.Intent(
+                                    android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                    android.net.Uri.parse("package:${ctx.packageName}"),
+                                )
+                            }
+                            runCatching { ctx.startActivity(intent) }
+                        }
+                        .padding(vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(painterResource(R.drawable.ic_wave), null, modifier = Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.open_links_title), modifier = Modifier.settingsAnchor(stringResource(R.string.open_links_title)), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text(
+                            stringResource(R.string.open_links_hint),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                    Icon(
+                        painterResource(R.drawable.ic_chevron_down),
+                        null,
+                        modifier = Modifier.size(18.dp).rotate(-90f),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
-                SettingsRow(R.drawable.ic_play, stringResource(R.string.car_section), stringResource(R.string.car_section_sub)) { section = Sec.CAR }
-                SettingsRow(R.drawable.ic_share, stringResource(R.string.tab_star), stringResource(R.string.settings_links_sub)) { section = Sec.LINKS }
-                SettingsRow(R.drawable.ic_settings, stringResource(R.string.tab_about), stringResource(R.string.settings_system_sub)) { section = Sec.ABOUT }
-                SettingsRow(R.drawable.ic_history, stringResource(R.string.tab_logs), stringResource(R.string.settings_logs_sub)) { section = Sec.LOGS }
-                }
-            }
-            return@Column
-        }
-
-        Column(
-            Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 8.dp, vertical = 8.dp),
-        ) {
-            SettingsPanel {
-            when (section) {
-                Sec.LINKS -> {
+                androidx.compose.material3.HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                val links = listOf(
+                    Triple(R.drawable.ic_user, "Discord", "https://discord.gg/Au3ebtfYu3"),
+                    Triple(R.drawable.ic_music, "Android · GitHub", "https://github.com/okeydw/SoundCloud-Android"),
+                    Triple(R.drawable.ic_music, "Desktop · GitHub", "https://github.com/zxcloli666/SoundCloud-Desktop"),
+                    Triple(R.drawable.ic_wave, "soundcloud-desktop.fun", "https://soundcloud-desktop.fun/"),
+                )
+                links.forEach { (icon, label, url) ->
                     Row(
                         Modifier
                             .fillMaxWidth()
                             .clickable {
-                                val intent = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-                                    android.content.Intent(
-                                        android.provider.Settings.ACTION_APP_OPEN_BY_DEFAULT_SETTINGS,
-                                        android.net.Uri.parse("package:${ctx.packageName}"),
-                                    )
-                                } else {
-                                    android.content.Intent(
-                                        android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                        android.net.Uri.parse("package:${ctx.packageName}"),
+                                runCatching {
+                                    ctx.startActivity(
+                                        android.content.Intent(
+                                            android.content.Intent.ACTION_VIEW,
+                                            android.net.Uri.parse(url),
+                                        ),
                                     )
                                 }
-                                runCatching { ctx.startActivity(intent) }
                             }
                             .padding(vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(painterResource(R.drawable.ic_wave), null, modifier = Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
+                        Icon(painterResource(icon), null, modifier = Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurface)
                         Spacer(Modifier.width(14.dp))
                         Column(Modifier.weight(1f)) {
-                            Text(stringResource(R.string.open_links_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Text(label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                             Text(
-                                stringResource(R.string.open_links_hint),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                url.removePrefix("https://").removeSuffix("/"),
+                                color = MaterialTheme.colorScheme.primary,
                                 style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                         Icon(
-                            painterResource(R.drawable.ic_chevron_down),
+                            painterResource(R.drawable.ic_share),
                             null,
-                            modifier = Modifier.size(18.dp).rotate(-90f),
+                            modifier = Modifier.size(18.dp),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    androidx.compose.material3.HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                    val links = listOf(
-                        Triple(R.drawable.ic_user, "Discord", "https://discord.gg/Au3ebtfYu3"),
-                        Triple(R.drawable.ic_music, "Android · GitHub", "https://github.com/okeydw/SoundCloud-Android"),
-                        Triple(R.drawable.ic_music, "Desktop · GitHub", "https://github.com/zxcloli666/SoundCloud-Desktop"),
-                        Triple(R.drawable.ic_wave, "soundcloud-desktop.fun", "https://soundcloud-desktop.fun/"),
-                    )
-                    links.forEach { (icon, label, url) ->
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    runCatching {
-                                        ctx.startActivity(
-                                            android.content.Intent(
-                                                android.content.Intent.ACTION_VIEW,
-                                                android.net.Uri.parse(url),
-                                            ),
-                                        )
-                                    }
-                                }
-                                .padding(vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(painterResource(icon), null, modifier = Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurface)
-                            Spacer(Modifier.width(14.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                Text(
-                                    url.removePrefix("https://").removeSuffix("/"),
-                                    color = MaterialTheme.colorScheme.primary,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            Icon(
-                                painterResource(R.drawable.ic_share),
-                                null,
-                                modifier = Modifier.size(18.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
                 }
+            }
 
-                Sec.ACCOUNT -> {
-                    Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            Modifier.size(48.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            if (avatar != null) {
-                                AsyncImage(
-                                    model = Api.artworkUrl(avatar, "t120x120"),
-                                    contentDescription = null,
-                                    modifier = Modifier.matchParentSize(),
-                                    contentScale = ContentScale.Crop,
-                                )
-                            } else {
-                                Icon(painterResource(R.drawable.ic_user), null, modifier = Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        Column {
-                            Text(username ?: "—", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                            Text(
-                                stringResource(R.string.account_signed_in),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                style = MaterialTheme.typography.bodySmall,
+            Sec.ACCOUNT -> SettingsPanel {
+                Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        Modifier.size(48.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (avatar != null) {
+                            AsyncImage(
+                                model = Api.artworkUrl(avatar, "t120x120"),
+                                contentDescription = null,
+                                modifier = Modifier.matchParentSize(),
+                                contentScale = ContentScale.Crop,
                             )
+                        } else {
+                            Icon(painterResource(R.drawable.ic_user), null, modifier = Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
-                    Spacer(Modifier.height(16.dp))
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Star", Modifier.weight(1f), fontWeight = FontWeight.Medium)
+                    Spacer(Modifier.width(12.dp))
+                    Column {
+                        Text(username ?: "—", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         Text(
-                            stringResource(if (Prefs.star) R.string.star_active else R.string.star_inactive),
-                            color = if (Prefs.star) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontWeight = FontWeight.Medium,
+                            stringResource(R.string.account_signed_in),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodySmall,
                         )
                     }
-                    Spacer(Modifier.height(16.dp))
-                    SettingsRow(R.drawable.ic_share, stringResource(R.string.link_share_title), stringResource(R.string.link_share_sub)) { showPushQr = true }
-                    SettingsRow(R.drawable.ic_user, stringResource(R.string.link_scan_title), stringResource(R.string.link_scan_sub)) { scanQr() }
-                    SettingsRow(R.drawable.ic_wave, stringResource(R.string.relay_section), stringResource(R.string.relay_section_sub)) { section = Sec.NETWORK }
-                    if (Prefs.userUrn != null && !Prefs.offline) {
-                        var showBlocked by remember { mutableStateOf(false) }
-                        SettingsRow(
-                            R.drawable.ic_block,
-                            stringResource(R.string.blocked_title),
-                            stringResource(R.string.blocked_count, BlockedArtists.entries.size),
-                        ) { showBlocked = true }
-                        if (showBlocked) BlockedArtistsDialog(onDismiss = { showBlocked = false })
-                        LaunchedEffect(Unit) { DiscordInfo.load() }
-                        val d = DiscordInfo.link
-                        SettingsRow(
-                            R.drawable.ic_user,
-                            "Discord",
-                            when {
-                                d != null -> listOfNotNull(
-                                    "@" + (d.username ?: d.global_name ?: d.discord_id),
-                                    if (d.is_booster) "Booster" else null,
-                                    if (d.has_star_role) "Star" else null,
-                                ).joinToString(" • ")
-                                DiscordInfo.loaded -> stringResource(R.string.discord_unlinked)
-                                else -> stringResource(R.string.discord_loading)
-                            },
-                        ) { Support.apiDiscord(ctx) }
-                    }
-                    accountExtras()
-                    Spacer(Modifier.height(16.dp))
-                    Text(stringResource(R.string.api_server), fontWeight = FontWeight.Medium)
+                }
+                AccountSyncHelp { openLink(ctx, AccountSyncStatus.GUIDE) }
+                Spacer(Modifier.height(16.dp))
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Star", Modifier.weight(1f), fontWeight = FontWeight.Medium)
                     Text(
-                        stringResource(if (Prefs.star) R.string.api_server_hint else R.string.api_server_locked),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodySmall,
+                        stringResource(if (Prefs.star) R.string.star_active else R.string.star_inactive),
+                        color = if (Prefs.star) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontWeight = FontWeight.Medium,
                     )
-                    listOf(
-                        false to stringResource(R.string.api_server_main) + "  ·  api.scnative.space",
-                        true to stringResource(R.string.api_server_star) + "  ·  api-star.scnative.space",
-                    ).forEach { (star, label) ->
-                        val selected = if (Prefs.star) Prefs.apiStar == star else !star
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .alpha(if (Prefs.star || !star) 1f else 0.5f)
-                                .clickable(enabled = Prefs.star) { Prefs.changeApiStar(star) },
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            RadioButton(
-                                selected = selected,
-                                enabled = Prefs.star,
-                                onClick = { Prefs.changeApiStar(star) },
-                            )
-                            Text(label, style = MaterialTheme.typography.bodyMedium)
-                        }
+                }
+                Spacer(Modifier.height(16.dp))
+                SettingsRow(R.drawable.ic_share, stringResource(R.string.link_share_title), stringResource(R.string.link_share_sub)) { showPushQr = true }
+                SettingsRow(R.drawable.ic_user, stringResource(R.string.link_scan_title), stringResource(R.string.link_scan_sub)) { scanQr() }
+                SettingsRow(R.drawable.ic_wave, stringResource(R.string.relay_section), stringResource(R.string.relay_section_sub)) { section = Sec.NETWORK }
+                if (Prefs.userUrn != null && !Prefs.offline) {
+                    var showBlocked by remember { mutableStateOf(false) }
+                    SettingsRow(
+                        R.drawable.ic_block,
+                        stringResource(R.string.blocked_title),
+                        stringResource(R.string.blocked_count, BlockedArtists.entries.size),
+                    ) { showBlocked = true }
+                    if (showBlocked) BlockedArtistsDialog(onDismiss = { showBlocked = false })
+                    LaunchedEffect(Unit) { DiscordInfo.load() }
+                    val d = DiscordInfo.link
+                    SettingsRow(
+                        R.drawable.ic_user,
+                        "Discord",
+                        when {
+                            d != null -> listOfNotNull(
+                                "@" + (d.username ?: d.global_name ?: d.discord_id),
+                                if (d.is_booster) "Booster" else null,
+                                if (d.has_star_role) "Star" else null,
+                            ).joinToString(" • ")
+                            DiscordInfo.loaded -> stringResource(R.string.discord_unlinked)
+                            else -> stringResource(R.string.discord_loading)
+                        },
+                    ) { Support.apiDiscord(ctx) }
+                }
+                accountExtras()
+                Spacer(Modifier.height(16.dp))
+                Text(stringResource(R.string.api_server), modifier = Modifier.settingsAnchor(stringResource(R.string.api_server)), fontWeight = FontWeight.Medium)
+                Text(
+                    stringResource(if (Prefs.star) R.string.api_server_hint else R.string.api_server_locked),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                listOf(
+                    false to stringResource(R.string.api_server_main) + "  ·  api.scnative.space",
+                    true to stringResource(R.string.api_server_star) + "  ·  api-star.scnative.space",
+                ).forEach { (star, label) ->
+                    val selected = if (Prefs.star) Prefs.apiStar == star else !star
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .alpha(if (Prefs.star || !star) 1f else 0.5f)
+                            .clickable(enabled = Prefs.star) { Prefs.changeApiStar(star) },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(
+                            selected = selected,
+                            enabled = Prefs.star,
+                            onClick = { Prefs.changeApiStar(star) },
+                        )
+                        Text(label, style = MaterialTheme.typography.bodyMedium)
                     }
-
-                    Spacer(Modifier.height(24.dp))
-                    Button(
-                        onClick = onLogout,
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.error,
-                            contentColor = MaterialTheme.colorScheme.onError,
-                        ),
-                    ) { Text(stringResource(R.string.logout)) }
                 }
 
-                Sec.VISUAL -> {
-                    visualExtras()
-                    Text(stringResource(R.string.theme), fontWeight = FontWeight.Medium)
-                    listOf(
-                        "system" to stringResource(R.string.theme_system),
-                        "dark" to stringResource(R.string.theme_dark),
-                        "light" to stringResource(R.string.theme_light),
-                    ).forEach { (value, label) ->
-                        Row(
-                            Modifier.fillMaxWidth().clickable { Prefs.setThemeMode(value) },
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            RadioButton(selected = Prefs.theme == value, onClick = { Prefs.setThemeMode(value) })
-                            Text(label)
-                        }
-                    }
+                Spacer(Modifier.height(24.dp))
+                Button(
+                    onClick = onLogout,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    ),
+                ) { Text(stringResource(R.string.logout), modifier = Modifier.settingsAnchor(stringResource(R.string.logout))) }
+            }
 
-                    Spacer(Modifier.height(16.dp))
+            Sec.VISUAL -> {
+                SettingsPanel {
+                    visualExtras()
+                    Text(stringResource(R.string.theme), modifier = Modifier.settingsAnchor(stringResource(R.string.theme)), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    SettingsScheme(listOf("system" to stringResource(R.string.theme_system), "dark" to stringResource(R.string.theme_dark),
+                        "light" to stringResource(R.string.theme_light)), Prefs.theme, Prefs::setThemeMode)
+                    Spacer(Modifier.height(12.dp))
                     var langOpen by remember { mutableStateOf(false) }
                     val langLabels = languageLabels()
                     Row(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { langOpen = true }.padding(vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(stringResource(R.string.language), Modifier.weight(1f), fontWeight = FontWeight.Medium)
+                        Text(stringResource(R.string.language), Modifier.settingsAnchor(stringResource(R.string.language)).weight(1f), fontWeight = FontWeight.Medium)
                         Text(langLabels[Prefs.language] ?: Prefs.language, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Medium)
                         Icon(painterResource(R.drawable.ic_chevron_down), null, modifier = Modifier.padding(start = 4.dp).size(18.dp).rotate(-90f), tint = MaterialTheme.colorScheme.primary)
                     }
@@ -428,12 +354,21 @@ actual fun SettingsScreen(
                         }
                     }
 
-                    Spacer(Modifier.height(8.dp))
+
+                }
+                SettingsPanel { LauncherIconGallery() }
+                SettingsPanel {
                     SettingSwitch(
                         stringResource(R.string.immersive_artwork),
                         stringResource(R.string.immersive_artwork_hint),
                         Prefs.immersiveArtwork,
                     ) { Prefs.changeImmersiveArtwork(it) }
+                    SettingSwitch(stringResource(R.string.video_artwork), "", Prefs.videoArtwork, onChange = { on ->
+                        Prefs.changeVideoArtwork(on)
+                        if (on) android.widget.Toast.makeText(ctx, R.string.offline_clips_loading, android.widget.Toast.LENGTH_SHORT).show()
+                    })
+                    if (Prefs.videoArtwork) VideoKindSettings()
+                    if (Prefs.immersiveArtwork) ImmersiveZoomControl(if (skin == null) 125 else 108)
                     Spacer(Modifier.height(8.dp))
                     SettingSwitch(
                         stringResource(R.string.hide_title_artists),
@@ -442,72 +377,47 @@ actual fun SettingsScreen(
                     ) { Prefs.changeHideTitleArtists(it) }
 
                     Spacer(Modifier.height(8.dp))
-                    var iconOpen by remember { mutableStateOf(false) }
-                    SettingsRow(R.drawable.ic_music, stringResource(R.string.icon_title), stringResource(R.string.icon_sub)) { iconOpen = true }
-                    if (iconOpen) LauncherIconDialog(onDismiss = { iconOpen = false })
-
-                    Spacer(Modifier.height(16.dp))
                     SettingsRow(
                         R.drawable.ic_settings,
                         stringResource(R.string.tab_advanced),
                         stringResource(R.string.settings_advanced_sub),
                     ) { section = Sec.ADVANCED }
 
-                    Spacer(Modifier.height(8.dp))
-                    SettingSwitch(
-                        stringResource(R.string.crossfade),
-                        stringResource(R.string.crossfade_hint),
-                        Prefs.crossfade,
-                    ) { Prefs.changeCrossfade(it) }
-                    if (Prefs.crossfade) {
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Text(stringResource(R.string.crossfade_length), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                            Text(
-                                stringResource(R.string.crossfade_seconds, Prefs.crossfadeSeconds),
-                                color = MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.Medium,
-                            )
-                        }
-                        androidx.compose.material3.Slider(
-                            value = Prefs.crossfadeSeconds.toFloat(),
-                            onValueChange = { Prefs.changeCrossfadeSeconds(it.toInt()) },
-                            valueRange = 1f..30f,
-                            steps = 28,
-                        )
-                    }
 
-                    Spacer(Modifier.height(8.dp))
+                }
+                SettingsPanel {
                     SettingSwitch(
                         stringResource(R.string.stream_tags),
                         stringResource(R.string.stream_tags_hint),
                         Prefs.streamTags,
                     ) { Prefs.changeStreamTags(it) }
 
-                    Spacer(Modifier.height(16.dp))
-                    ColorPresets()
                 }
+                SettingsPanel { ColorPresets() }
+            }
 
-                Sec.STORAGE -> {
-                    val downloadedSet = Downloads.downloaded
-                    val tracks = Downloads.tracks()
-                    var usedTracks by remember { mutableStateOf(0L) }
-                    LaunchedEffect(downloadedSet) {
-                        usedTracks = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                            tracks.sumOf { Downloads.fileFor(it.urn).length() }
-                        }
+            Sec.STORAGE -> {
+                val downloadedSet = Downloads.downloaded
+                val tracks = Downloads.tracks()
+                var usedTracks by remember { mutableStateOf(0L) }
+                LaunchedEffect(downloadedSet) {
+                    usedTracks = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        tracks.sumOf { Downloads.fileFor(it.urn).length() }
                     }
-                    var cacheBump by remember { mutableStateOf(0) }
-                    var cacheBytes by remember { mutableStateOf(0L) }
-                    LaunchedEffect(cacheBump) {
-                        cacheBytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                            CacheTools.sizeBytes(ctx)
-                        }
+                }
+                var cacheBump by remember { mutableStateOf(0) }
+                var cacheBytes by remember { mutableStateOf(0L) }
+                LaunchedEffect(cacheBump) {
+                    cacheBytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        CacheTools.sizeBytes(ctx)
                     }
-                    val stat = remember { runCatching { android.os.StatFs(ctx.filesDir.path) }.getOrNull() }
-                    val total = stat?.totalBytes ?: 0L
-                    val free = stat?.availableBytes ?: 0L
-                    val usedOther = (total - free - usedTracks - cacheBytes).coerceAtLeast(0L)
+                }
+                val stat = remember { runCatching { android.os.StatFs(ctx.filesDir.path) }.getOrNull() }
+                val total = stat?.totalBytes ?: 0L
+                val free = stat?.availableBytes ?: 0L
+                val usedOther = (total - free - usedTracks - cacheBytes).coerceAtLeast(0L)
 
+                SettingsPanel {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text(stringResource(R.string.storage_downloaded), Modifier.weight(1f), fontWeight = FontWeight.Medium)
                         Text("${tracks.size}  ·  ${fmtBytes(usedTracks)}", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -531,7 +441,9 @@ actual fun SettingsScreen(
                     StorageLegend(MaterialTheme.colorScheme.onSurfaceVariant, stringResource(R.string.storage_other), fmtBytes(usedOther))
                     StorageLegend(MaterialTheme.colorScheme.surfaceVariant, stringResource(R.string.storage_free), fmtBytes(free))
 
-                    Spacer(Modifier.height(16.dp))
+
+                }
+                SettingsPanel {
                     Text(
                         stringResource(R.string.storage_cache_hint),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -541,7 +453,7 @@ actual fun SettingsScreen(
                     Spacer(Modifier.height(4.dp))
                     var limitOpen by remember { mutableStateOf(false) }
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(stringResource(R.string.cache_limit), Modifier.weight(1f))
+                        Text(stringResource(R.string.cache_limit), Modifier.settingsAnchor(stringResource(R.string.cache_limit)).weight(1f))
                         Box {
                             TextButton(onClick = { limitOpen = true }) {
                                 Text(cacheSizeLabel(Prefs.cacheLimit))
@@ -563,7 +475,7 @@ actual fun SettingsScreen(
 
                     var keepOpen by remember { mutableStateOf(false) }
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(stringResource(R.string.cache_keep), Modifier.weight(1f))
+                        Text(stringResource(R.string.cache_keep), Modifier.settingsAnchor(stringResource(R.string.cache_keep)).weight(1f))
                         Box {
                             TextButton(onClick = { keepOpen = true }) {
                                 Text(cacheDaysLabel(Prefs.cacheDays))
@@ -589,11 +501,32 @@ actual fun SettingsScreen(
                         }
                     }
 
-                    Spacer(Modifier.height(16.dp))
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(stringResource(R.string.offline_mode), Modifier.weight(1f), fontWeight = FontWeight.Medium)
-                        Switch(checked = Prefs.offline, onCheckedChange = { Prefs.setOfflineMode(it) })
+
+                }
+                SettingsPanel {
+                    SettingSwitch(
+                        stringResource(R.string.crossfade),
+                        stringResource(R.string.crossfade_hint),
+                        Prefs.crossfade,
+                    ) { Prefs.changeCrossfade(it) }
+                    if (Prefs.crossfade) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(stringResource(R.string.crossfade_length), Modifier.settingsAnchor(stringResource(R.string.crossfade_length)).weight(1f), style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                stringResource(R.string.crossfade_seconds, Prefs.crossfadeSeconds),
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        }
+                        androidx.compose.material3.Slider(
+                            value = Prefs.crossfadeSeconds.toFloat(),
+                            onValueChange = { Prefs.changeCrossfadeSeconds(it.toInt()) },
+                            valueRange = 1f..30f,
+                            steps = 28,
+                        )
                     }
+                    Spacer(Modifier.height(8.dp))
+                    SettingSwitch(stringResource(R.string.offline_mode), "", Prefs.offline) { Prefs.setOfflineMode(it) }
                     Spacer(Modifier.height(8.dp))
                     SettingSwitch(
                         title = stringResource(R.string.offline_auto),
@@ -601,42 +534,40 @@ actual fun SettingsScreen(
                         checked = Prefs.autoOffline,
                     ) { Prefs.changeAutoOffline(it) }
                     Spacer(Modifier.height(8.dp))
-                    SettingSwitch(
-                        title = stringResource(R.string.hq_streaming),
-                        hint = if (Prefs.star) {
-                            stringResource(R.string.hq_streaming_hint)
-                        } else {
-                            stringResource(R.string.hq_streaming_locked)
-                        },
-                        checked = Prefs.star && Prefs.hqStreaming,
-                        enabled = Prefs.star,
-                    ) { Prefs.changeHqStreaming(it) }
+                    StreamQualityPicker()
 
                     Spacer(Modifier.height(12.dp))
-                    Text(stringResource(R.string.download_quality), fontWeight = FontWeight.Medium)
+                    Text(stringResource(R.string.download_quality), modifier = Modifier.settingsAnchor(stringResource(R.string.download_quality)), fontWeight = FontWeight.Medium)
                     Text(
-                        stringResource(if (Prefs.star) R.string.download_quality_hint else R.string.download_quality_locked),
+                        stringResource(R.string.download_quality_hint),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodySmall,
                     )
+                    val downloadChoice = Prefs.downloadQuality.let {
+                        if (it == Prefs.QUALITY_UQ && !Prefs.star) Prefs.QUALITY_HQ else it
+                    }
                     listOf(
-                        true to stringResource(R.string.download_quality_hq),
-                        false to stringResource(R.string.download_quality_sq),
-                    ).forEach { (hq, label) ->
-                        val selected = if (Prefs.star) Prefs.downloadHq == hq else !hq
+                        Prefs.QUALITY_AUTO to R.string.stream_quality_auto,
+                        Prefs.QUALITY_SQ to R.string.download_quality_sq,
+                        Prefs.QUALITY_HQ to R.string.download_quality_hq,
+                        Prefs.QUALITY_UQ to R.string.stream_quality_uq,
+                    ).forEach { (quality, label) ->
+                        val locked = quality == Prefs.QUALITY_UQ && !Prefs.star
                         Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .alpha(if (Prefs.star || !hq) 1f else 0.5f)
-                                .clickable(enabled = Prefs.star) { Prefs.changeDownloadHq(hq) },
+                            Modifier.fillMaxWidth().alpha(if (locked) 0.5f else 1f)
+                                .clickable(enabled = !locked) { Prefs.changeDownloadQuality(quality) },
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             RadioButton(
-                                selected = selected,
-                                enabled = Prefs.star,
-                                onClick = { Prefs.changeDownloadHq(hq) },
+                                selected = downloadChoice == quality,
+                                enabled = !locked,
+                                onClick = { Prefs.changeDownloadQuality(quality) },
                             )
-                            Text(label, style = MaterialTheme.typography.bodyMedium)
+                            Column(Modifier.weight(1f)) {
+                                Text(stringResource(label), style = MaterialTheme.typography.bodyMedium)
+                                if (locked) Text(stringResource(R.string.stream_quality_locked),
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                         }
                     }
 
@@ -644,7 +575,7 @@ actual fun SettingsScreen(
                         Spacer(Modifier.height(4.dp))
                         val upgrading = Downloads.UPGRADE_KEY in Downloads.activeLists
                         androidx.compose.material3.OutlinedButton(
-                            enabled = Prefs.star || upgrading,
+                            enabled = upgrading || !Prefs.offline,
                             onClick = {
                                 if (upgrading) {
                                     Downloads.cancelList(ctx, Downloads.UPGRADE_KEY)
@@ -668,12 +599,35 @@ actual fun SettingsScreen(
                             Text(stringResource(if (upgrading) R.string.upgrade_quality_stop else R.string.upgrade_quality))
                         }
                         Text(
-                            stringResource(if (Prefs.star) R.string.upgrade_quality_hint else R.string.download_quality_locked),
+                            stringResource(R.string.upgrade_quality_hint),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
 
+                    Spacer(Modifier.height(8.dp))
+
+                }
+                SettingsPanel {
+                    androidx.compose.material3.OutlinedButton(
+                        enabled = !Prefs.offline && !LibraryArtwork.running,
+                        onClick = LibraryArtwork::start,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        if (LibraryArtwork.running) {
+                            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                            Spacer(Modifier.width(8.dp))
+                        }
+                        Text(stringResource(R.string.download_song_covers), modifier = Modifier.settingsAnchor(stringResource(R.string.download_song_covers)))
+                    }
+                    LibraryArtwork.progress?.let { result ->
+                        if (LibraryArtwork.running && result.total > 0) androidx.compose.material3.LinearProgressIndicator(
+                            progress = { result.checked.toFloat() / result.total }, modifier = Modifier.fillMaxWidth())
+                        Text(stringResource(R.string.song_covers_saved, result.saved, result.total),
+                            style = MaterialTheme.typography.bodySmall)
+                        if (result.likesIncomplete) Text(stringResource(R.string.song_covers_partial),
+                            style = MaterialTheme.typography.bodySmall)
+                    }
                     Spacer(Modifier.height(8.dp))
                     androidx.compose.material3.OutlinedButton(
                         enabled = !Integrity.running,
@@ -685,7 +639,7 @@ actual fun SettingsScreen(
                         },
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text(stringResource(R.string.integrity_check))
+                        Text(stringResource(R.string.integrity_check), modifier = Modifier.settingsAnchor(stringResource(R.string.integrity_check)))
                     }
                     Text(
                         stringResource(R.string.integrity_hint),
@@ -770,7 +724,7 @@ actual fun SettingsScreen(
                             containerColor = MaterialTheme.colorScheme.error,
                             contentColor = MaterialTheme.colorScheme.onError,
                         ),
-                    ) { Text(stringResource(R.string.storage_cache_clear)) }
+                    ) { Text(stringResource(R.string.storage_cache_clear), modifier = Modifier.settingsAnchor(stringResource(R.string.storage_cache_clear))) }
 
                     var confirmWipe by remember { mutableStateOf(false) }
                     if (confirmWipe) {
@@ -799,322 +753,327 @@ actual fun SettingsScreen(
                                 containerColor = MaterialTheme.colorScheme.error,
                                 contentColor = MaterialTheme.colorScheme.onError,
                             ),
-                        ) { Text(stringResource(R.string.clear_downloads)) }
+                        ) { Text(stringResource(R.string.clear_downloads), modifier = Modifier.settingsAnchor(stringResource(R.string.clear_downloads))) }
+                    }
+                }
+            }
+
+            Sec.ADVANCED -> SettingsPanel {
+                var cropSource by remember { mutableStateOf<android.net.Uri?>(null) }
+                val pickImage = androidx.activity.compose.rememberLauncherForActivityResult(
+                    androidx.activity.result.contract.ActivityResultContracts.GetContent(),
+                ) { uri -> if (uri != null) cropSource = uri }
+
+                cropSource?.let { uri ->
+                    CropDialog(
+                        source = uri,
+                        onDismiss = { cropSource = null },
+                        onResult = { ok ->
+                            cropSource = null
+                            if (!ok) {
+                                android.widget.Toast.makeText(
+                                    ctx,
+                                    ctx.getString(R.string.background_failed),
+                                    android.widget.Toast.LENGTH_SHORT,
+                                ).show()
+                            }
+                        },
+                    )
+                }
+
+                Text(stringResource(R.string.background_image), modifier = Modifier.settingsAnchor(stringResource(R.string.background_image)), fontWeight = FontWeight.Medium)
+                Text(
+                    stringResource(R.string.background_image_hint),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Spacer(Modifier.height(8.dp))
+                Prefs.backgroundImage?.let { path ->
+                    AsyncImage(model = java.io.File(path), contentDescription = stringResource(R.string.background_image),
+                        contentScale = ContentScale.Crop, modifier = Modifier.fillMaxWidth().height(144.dp)
+                            .clip(RoundedCornerShape(16.dp)))
+                    Spacer(Modifier.height(10.dp))
+                }
+                Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+                    androidx.compose.material3.OutlinedButton(onClick = { pickImage.launch("image/*") }) {
+                        Text(
+                            stringResource(
+                                if (Prefs.backgroundImage == null) R.string.background_choose
+                                else R.string.background_replace
+                            )
+                        )
+                    }
+                    if (Prefs.backgroundImage != null) {
+                        androidx.compose.material3.TextButton(
+                            onClick = { BackgroundImage.clear(ctx) },
+                        ) { Text(stringResource(R.string.background_remove)) }
                     }
                 }
 
-                Sec.ADVANCED -> {
-                    var cropSource by remember { mutableStateOf<android.net.Uri?>(null) }
-                    val pickImage = androidx.activity.compose.rememberLauncherForActivityResult(
-                        androidx.activity.result.contract.ActivityResultContracts.GetContent(),
-                    ) { uri -> if (uri != null) cropSource = uri }
-
-                    cropSource?.let { uri ->
-                        CropDialog(
-                            source = uri,
-                            onDismiss = { cropSource = null },
-                            onResult = { ok ->
-                                cropSource = null
-                                if (!ok) {
-                                    android.widget.Toast.makeText(
-                                        ctx,
-                                        ctx.getString(R.string.background_failed),
-                                        android.widget.Toast.LENGTH_SHORT,
-                                    ).show()
-                                }
-                            },
-                        )
-                    }
-
-                    Text(stringResource(R.string.background_image), fontWeight = FontWeight.Medium)
-                    Text(
-                        stringResource(R.string.background_image_hint),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodySmall,
-                    )
+                if (Prefs.backgroundImage != null) {
                     Spacer(Modifier.height(8.dp))
-                    Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
-                        androidx.compose.material3.OutlinedButton(onClick = { pickImage.launch("image/*") }) {
-                            Text(
-                                stringResource(
-                                    if (Prefs.backgroundImage == null) R.string.background_choose
-                                    else R.string.background_replace
-                                )
-                            )
-                        }
-                        if (Prefs.backgroundImage != null) {
-                            androidx.compose.material3.TextButton(
-                                onClick = { BackgroundImage.clear(ctx) },
-                            ) { Text(stringResource(R.string.background_remove)) }
-                        }
-                    }
+                    SettingSwitch(
+                        title = stringResource(R.string.background_blur),
+                        hint = if (BlurSupport.available) {
+                            stringResource(R.string.background_blur_hint)
+                        } else {
+                            stringResource(R.string.background_blur_unsupported)
+                        },
+                        checked = Prefs.backgroundBlur && BlurSupport.available,
+                        enabled = BlurSupport.available,
+                    ) { Prefs.changeBackgroundBlur(it) }
 
-                    if (Prefs.backgroundImage != null) {
+                    if (Prefs.backgroundBlur && BlurSupport.available) {
                         Spacer(Modifier.height(8.dp))
-                        SettingSwitch(
-                            title = stringResource(R.string.background_blur),
-                            hint = if (BlurSupport.available) {
-                                stringResource(R.string.background_blur_hint)
-                            } else {
-                                stringResource(R.string.background_blur_unsupported)
-                            },
-                            checked = Prefs.backgroundBlur && BlurSupport.available,
-                            enabled = BlurSupport.available,
-                        ) { Prefs.changeBackgroundBlur(it) }
-
-                        if (Prefs.backgroundBlur && BlurSupport.available) {
-                            Spacer(Modifier.height(8.dp))
-                            Text(
-                                stringResource(R.string.background_blur_amount) +
-                                    "  ${Prefs.backgroundBlurRadius.toInt()}",
-                                fontWeight = FontWeight.Medium,
-                            )
-                            androidx.compose.material3.Slider(
-                                value = Prefs.backgroundBlurRadius,
-                                onValueChange = { Prefs.changeBackgroundBlurRadius(it) },
-                                valueRange = 0f..60f,
-                            )
-                        }
-
-                        Spacer(Modifier.height(8.dp))
-                        Text(stringResource(R.string.background_dim), fontWeight = FontWeight.Medium)
-                        androidx.compose.material3.Slider(
-                            value = Prefs.backgroundDim,
-                            onValueChange = { Prefs.changeBackgroundDim(it) },
-                            valueRange = 0.2f..0.95f,
-                        )
-                    }
-
-                    Spacer(Modifier.height(20.dp))
-                    Text(
-                        stringResource(R.string.header_alpha) +
-                            "  ${(Prefs.headerAlpha * 100).toInt()}%",
-                        fontWeight = FontWeight.Medium,
-                    )
-                    androidx.compose.material3.Slider(
-                        value = Prefs.headerAlpha,
-                        onValueChange = { Prefs.changeHeaderAlpha(it) },
-                        valueRange = 0f..1f,
-                    )
-                    if (skin?.footerAlpha != false) {
                         Text(
-                            stringResource(R.string.footer_alpha) +
-                                "  ${(Prefs.footerAlpha * 100).toInt()}%",
+                            stringResource(R.string.background_blur_amount) +
+                                "  ${Prefs.backgroundBlurRadius.toInt()}",
                             fontWeight = FontWeight.Medium,
                         )
                         androidx.compose.material3.Slider(
-                            value = Prefs.footerAlpha,
-                            onValueChange = { Prefs.changeFooterAlpha(it) },
-                            valueRange = 0f..1f,
+                            value = Prefs.backgroundBlurRadius,
+                            onValueChange = { Prefs.changeBackgroundBlurRadius(it) },
+                            valueRange = 0f..60f,
                         )
                     }
 
-                    Spacer(Modifier.height(20.dp))
-                    Text(stringResource(R.string.accent_custom), fontWeight = FontWeight.Medium)
+                    Spacer(Modifier.height(8.dp))
+                    Text(stringResource(R.string.background_dim), modifier = Modifier.settingsAnchor(stringResource(R.string.background_dim)), fontWeight = FontWeight.Medium)
+                    androidx.compose.material3.Slider(
+                        value = Prefs.backgroundDim,
+                        onValueChange = { Prefs.changeBackgroundDim(it) },
+                        valueRange = 0.2f..0.95f,
+                    )
+                }
+
+                Spacer(Modifier.height(20.dp))
+                Text(
+                    stringResource(R.string.header_alpha) +
+                        "  ${(Prefs.headerAlpha * 100).toInt()}%",
+                    fontWeight = FontWeight.Medium,
+                )
+                androidx.compose.material3.Slider(
+                    value = Prefs.headerAlpha,
+                    onValueChange = { Prefs.changeHeaderAlpha(it) },
+                    valueRange = 0f..1f,
+                )
+                if (skin?.footerAlpha != false) {
+                    Text(
+                        stringResource(R.string.footer_alpha) +
+                            "  ${(Prefs.footerAlpha * 100).toInt()}%",
+                        fontWeight = FontWeight.Medium,
+                    )
+                    androidx.compose.material3.Slider(
+                        value = Prefs.footerAlpha,
+                        onValueChange = { Prefs.changeFooterAlpha(it) },
+                        valueRange = 0f..1f,
+                    )
+                }
+
+                Spacer(Modifier.height(20.dp))
+                Text(stringResource(R.string.accent_custom), modifier = Modifier.settingsAnchor(stringResource(R.string.accent_custom)), fontWeight = FontWeight.Medium)
+                Spacer(Modifier.height(4.dp))
+                RgbPicker(
+                    color = Prefs.accent,
+                    onChange = { Prefs.changeAccent(it) },
+                    onReset = { Prefs.changeAccent(AccentPalette.DEFAULT) },
+                )
+
+                Spacer(Modifier.height(20.dp))
+                SettingSwitch(
+                    title = stringResource(R.string.background_custom),
+                    hint = stringResource(R.string.background_custom_hint),
+                    checked = Prefs.bgColor1 != 0,
+                ) { on -> Prefs.changeBackgroundColors(if (on) BackgroundPalette.solids.first() else 0, 0) }
+                if (Prefs.bgColor1 != 0) {
                     Spacer(Modifier.height(4.dp))
                     RgbPicker(
-                        color = Prefs.accent,
-                        onChange = { Prefs.changeAccent(it) },
-                        onReset = { Prefs.changeAccent(AccentPalette.DEFAULT) },
+                        color = Prefs.bgColor1,
+                        onChange = { Prefs.changeBackgroundColors(it, Prefs.bgColor2) },
+                        onReset = { Prefs.changeBackgroundColors(BackgroundPalette.solids.first(), Prefs.bgColor2) },
                     )
+                }
 
-                    Spacer(Modifier.height(20.dp))
-                    SettingSwitch(
-                        title = stringResource(R.string.background_custom),
-                        hint = stringResource(R.string.background_custom_hint),
-                        checked = Prefs.bgColor1 != 0,
-                    ) { on -> Prefs.changeBackgroundColors(if (on) BackgroundPalette.solids.first() else 0, 0) }
-                    if (Prefs.bgColor1 != 0) {
-                        Spacer(Modifier.height(4.dp))
-                        RgbPicker(
-                            color = Prefs.bgColor1,
-                            onChange = { Prefs.changeBackgroundColors(it, Prefs.bgColor2) },
-                            onReset = { Prefs.changeBackgroundColors(BackgroundPalette.solids.first(), Prefs.bgColor2) },
-                        )
-                    }
+                Spacer(Modifier.height(20.dp))
+                SettingSwitch(
+                    title = stringResource(R.string.text_color_custom),
+                    hint = stringResource(R.string.text_color_hint),
+                    checked = Prefs.textColor != 0,
+                ) { on ->
+                    Prefs.changeTextColor(if (on) 0xFFFFFFFF.toInt() else 0)
+                }
+                if (Prefs.textColor != 0) {
+                    Spacer(Modifier.height(4.dp))
+                    RgbPicker(
+                        color = Prefs.textColor,
+                        onChange = { Prefs.changeTextColor(it) },
+                        onReset = { Prefs.changeTextColor(0) },
+                    )
+                }
 
-                    Spacer(Modifier.height(20.dp))
-                    SettingSwitch(
-                        title = stringResource(R.string.text_color_custom),
-                        hint = stringResource(R.string.text_color_hint),
-                        checked = Prefs.textColor != 0,
-                    ) { on ->
-                        Prefs.changeTextColor(if (on) 0xFFFFFFFF.toInt() else 0)
-                    }
-                    if (Prefs.textColor != 0) {
-                        Spacer(Modifier.height(4.dp))
-                        RgbPicker(
-                            color = Prefs.textColor,
-                            onChange = { Prefs.changeTextColor(it) },
-                            onReset = { Prefs.changeTextColor(0) },
-                        )
-                    }
+                Spacer(Modifier.height(24.dp))
+                Text(stringResource(R.string.theme_share), modifier = Modifier.settingsAnchor(stringResource(R.string.theme_share)), fontWeight = FontWeight.Medium)
+                Text(
+                    stringResource(R.string.theme_share_hint),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall,
+                )
 
-                    Spacer(Modifier.height(24.dp))
-                    Text(stringResource(R.string.theme_share), fontWeight = FontWeight.Medium)
+                val exportTheme = androidx.activity.compose.rememberLauncherForActivityResult(
+                    androidx.activity.result.contract.ActivityResultContracts
+                        .CreateDocument("application/json"),
+                ) { uri ->
+                    if (uri != null) {
+                        scope.launch {
+                            val ok = ThemeIO.export(ctx, uri)
+                            android.widget.Toast.makeText(
+                                ctx,
+                                ctx.getString(if (ok) R.string.theme_exported else R.string.theme_failed),
+                                android.widget.Toast.LENGTH_SHORT,
+                            ).show()
+                        }
+                    }
+                }
+                val importTheme = androidx.activity.compose.rememberLauncherForActivityResult(
+                    androidx.activity.result.contract.ActivityResultContracts.GetContent(),
+                ) { uri ->
+                    if (uri != null) {
+                        scope.launch {
+                            val ok = ThemeIO.import(ctx, uri)
+                            android.widget.Toast.makeText(
+                                ctx,
+                                ctx.getString(if (ok) R.string.theme_imported else R.string.theme_failed),
+                                android.widget.Toast.LENGTH_SHORT,
+                            ).show()
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+                    androidx.compose.material3.OutlinedButton(
+                        onClick = { exportTheme.launch("scd-theme.json") },
+                    ) { Text(stringResource(R.string.theme_export), modifier = Modifier.settingsAnchor(stringResource(R.string.theme_export))) }
+                    androidx.compose.material3.OutlinedButton(
+                        onClick = { importTheme.launch("application/json") },
+                    ) { Text(stringResource(R.string.theme_import), modifier = Modifier.settingsAnchor(stringResource(R.string.theme_import))) }
+                }
+
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    stringResource(R.string.theme_discord),
+                    color = MaterialTheme.colorScheme.primary,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.clickable { section = Sec.LINKS },
+                )
+            }
+
+            Sec.EQUALIZER -> SettingsPanel { skin?.equalizer?.invoke() ?: EqualizerPanel() }
+
+            Sec.NETWORK -> SettingsPanel { NetworkSection() }
+
+            Sec.CAR -> SettingsPanel { CarSection() }
+            Sec.IMPORT -> SettingsPanel { ImportSection {
+                val none = stringResource(R.string.import_acc_none)
+                val connected = stringResource(R.string.import_acc_connected)
+                SettingsRow(
+                    R.drawable.ic_user,
+                    stringResource(R.string.import_sp_title),
+                    if (Prefs.spotifyLinked) ExternalAccounts.spotify?.name ?: connected else none,
+                ) { section = Sec.IMPORT_SPOTIFY }
+                SettingsRow(
+                    R.drawable.ic_user,
+                    stringResource(R.string.import_yt_section),
+                    if (Prefs.ytCookies.isNotBlank()) ExternalAccounts.youtube?.name ?: connected else none,
+                ) { section = Sec.IMPORT_YOUTUBE }
+                SettingsRow(
+                    R.drawable.ic_user,
+                    stringResource(R.string.import_src_yandex),
+                    if (Prefs.ymToken.isNotBlank()) ExternalAccounts.yandex?.name ?: connected else none,
+                ) { section = Sec.IMPORT_YANDEX }
+            } }
+            Sec.IMPORT_SPOTIFY -> SettingsPanel { SpotifyAccountSection() }
+            Sec.IMPORT_YOUTUBE -> SettingsPanel { YouTubeAccountSection() }
+            Sec.IMPORT_YANDEX -> SettingsPanel { YandexAccountSection() }
+            Sec.UPLOAD -> SettingsPanel { UploadSection() }
+
+            Sec.LOGS -> SettingsPanel {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        stringResource(R.string.theme_share_hint),
+                        "${Logs.lines.size}",
+                        Modifier.weight(1f),
+                        fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodySmall,
                     )
-
-                    val exportTheme = androidx.activity.compose.rememberLauncherForActivityResult(
-                        androidx.activity.result.contract.ActivityResultContracts
-                            .CreateDocument("application/json"),
-                    ) { uri ->
-                        if (uri != null) {
-                            scope.launch {
-                                val ok = ThemeIO.export(ctx, uri)
-                                android.widget.Toast.makeText(
-                                    ctx,
-                                    ctx.getString(if (ok) R.string.theme_exported else R.string.theme_failed),
-                                    android.widget.Toast.LENGTH_SHORT,
-                                ).show()
-                            }
+                    IconButton(onClick = {
+                        val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(android.content.Intent.EXTRA_TEXT, Logs.dump())
                         }
+                        ctx.startActivity(android.content.Intent.createChooser(send, null))
+                    }) {
+                        Icon(painterResource(R.drawable.ic_share), stringResource(R.string.cd_share), modifier = Modifier.size(20.dp))
                     }
-                    val importTheme = androidx.activity.compose.rememberLauncherForActivityResult(
-                        androidx.activity.result.contract.ActivityResultContracts.GetContent(),
-                    ) { uri ->
-                        if (uri != null) {
-                            scope.launch {
-                                val ok = ThemeIO.import(ctx, uri)
-                                android.widget.Toast.makeText(
-                                    ctx,
-                                    ctx.getString(if (ok) R.string.theme_imported else R.string.theme_failed),
-                                    android.widget.Toast.LENGTH_SHORT,
-                                ).show()
-                            }
-                        }
+                    IconButton(onClick = { Logs.clear() }) {
+                        Icon(painterResource(R.drawable.ic_trash), stringResource(R.string.logs_clear), modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.error)
                     }
-
-                    Spacer(Modifier.height(8.dp))
-                    Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
-                        androidx.compose.material3.OutlinedButton(
-                            onClick = { exportTheme.launch("scd-theme.json") },
-                        ) { Text(stringResource(R.string.theme_export)) }
-                        androidx.compose.material3.OutlinedButton(
-                            onClick = { importTheme.launch("application/json") },
-                        ) { Text(stringResource(R.string.theme_import)) }
-                    }
-
-                    Spacer(Modifier.height(8.dp))
+                }
+                Spacer(Modifier.height(8.dp))
+                if (Logs.lines.isEmpty()) {
                     Text(
-                        stringResource(R.string.theme_discord),
-                        color = MaterialTheme.colorScheme.primary,
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.clickable { section = Sec.LINKS },
+                        stringResource(R.string.logs_empty),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = 24.dp),
                     )
-                }
-
-                Sec.EQUALIZER -> skin?.equalizer?.invoke() ?: EqualizerPanel()
-
-                Sec.NETWORK -> NetworkSection()
-
-                Sec.CAR -> CarSection()
-                Sec.IMPORT -> ImportSection {
-                    val none = stringResource(R.string.import_acc_none)
-                    val connected = stringResource(R.string.import_acc_connected)
-                    SettingsRow(
-                        R.drawable.ic_user,
-                        stringResource(R.string.import_sp_title),
-                        if (Prefs.spotifyLinked) ExternalAccounts.spotify?.name ?: connected else none,
-                    ) { section = Sec.IMPORT_SPOTIFY }
-                    SettingsRow(
-                        R.drawable.ic_user,
-                        stringResource(R.string.import_yt_section),
-                        if (Prefs.ytCookies.isNotBlank()) ExternalAccounts.youtube?.name ?: connected else none,
-                    ) { section = Sec.IMPORT_YOUTUBE }
-                    SettingsRow(
-                        R.drawable.ic_user,
-                        stringResource(R.string.import_src_yandex),
-                        if (Prefs.ymToken.isNotBlank()) ExternalAccounts.yandex?.name ?: connected else none,
-                    ) { section = Sec.IMPORT_YANDEX }
-                }
-                Sec.IMPORT_SPOTIFY -> SpotifyAccountSection()
-                Sec.IMPORT_YOUTUBE -> YouTubeAccountSection()
-                Sec.IMPORT_YANDEX -> YandexAccountSection()
-                Sec.UPLOAD -> UploadSection()
-
-                Sec.LOGS -> {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                } else {
+                    Logs.lines.forEach { line ->
                         Text(
-                            "${Logs.lines.size}",
-                            Modifier.weight(1f),
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            line,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.padding(vertical = 3.dp),
                         )
-                        IconButton(onClick = {
+                    }
+                }
+            }
+
+            else -> SettingsPanel {
+                val pInfo = remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0) }.getOrNull() }
+                val vName = pInfo?.versionName ?: "—"
+                @Suppress("DEPRECATION")
+                val vCode = pInfo?.versionCode ?: 0
+                InfoRow("App", ctx.packageName)
+                InfoRow(stringResource(R.string.version, "").trim(), "$vName ($vCode)")
+                InfoRow(stringResource(R.string.about_device), "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}")
+                InfoRow("Android", "${android.os.Build.VERSION.RELEASE} (SDK ${android.os.Build.VERSION.SDK_INT})")
+                InfoRow("ABI", android.os.Build.SUPPORTED_ABIS.firstOrNull() ?: "-")
+                InfoRow(stringResource(R.string.network_node), nodeTitle(Endpoints.activeNode))
+                InfoRow("API", Api.API_BASE.removePrefix("https://"))
+                InfoRow("Stream", Endpoints.streamBase.removePrefix("https://"))
+                Spacer(Modifier.height(12.dp))
+                SettingSwitch(
+                    stringResource(R.string.stream_debug),
+                    stringResource(R.string.stream_debug_hint),
+                    Prefs.streamDebug,
+                ) { Prefs.changeStreamDebug(it) }
+                Spacer(Modifier.height(16.dp))
+                SupportBlock()
+                Spacer(Modifier.height(12.dp))
+                Button(
+                    onClick = {
+                        scope.launch {
+                            val json = Support.pretty(Support.metrics(ctx))
                             val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-                                type = "text/plain"
-                                putExtra(android.content.Intent.EXTRA_TEXT, Logs.dump())
+                                type = "application/json"
+                                putExtra(android.content.Intent.EXTRA_TEXT, json)
                             }
                             ctx.startActivity(android.content.Intent.createChooser(send, null))
-                        }) {
-                            Icon(painterResource(R.drawable.ic_share), stringResource(R.string.cd_share), modifier = Modifier.size(20.dp))
                         }
-                        IconButton(onClick = { Logs.clear() }) {
-                            Icon(painterResource(R.drawable.ic_trash), stringResource(R.string.logs_clear), modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.error)
-                        }
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    if (Logs.lines.isEmpty()) {
-                        Text(
-                            stringResource(R.string.logs_empty),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(vertical = 24.dp),
-                        )
-                    } else {
-                        Logs.lines.forEach { line ->
-                            Text(
-                                line,
-                                style = MaterialTheme.typography.bodySmall,
-                                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.padding(vertical = 3.dp),
-                            )
-                        }
-                    }
-                }
-
-                else -> {
-                    val pInfo = remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0) }.getOrNull() }
-                    val vName = pInfo?.versionName ?: "—"
-                    @Suppress("DEPRECATION")
-                    val vCode = pInfo?.versionCode ?: 0
-                    InfoRow("App", ctx.packageName)
-                    InfoRow(stringResource(R.string.version, "").trim(), "$vName ($vCode)")
-                    InfoRow(stringResource(R.string.about_device), "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}")
-                    InfoRow("Android", "${android.os.Build.VERSION.RELEASE} (SDK ${android.os.Build.VERSION.SDK_INT})")
-                    InfoRow("ABI", android.os.Build.SUPPORTED_ABIS.firstOrNull() ?: "-")
-                    InfoRow("API", Api.API_BASE.removePrefix("https://"))
-                    InfoRow("Stream", Endpoints.streamBase.removePrefix("https://"))
-                    Spacer(Modifier.height(12.dp))
-                    SettingSwitch(
-                        stringResource(R.string.stream_debug),
-                        stringResource(R.string.stream_debug_hint),
-                        Prefs.streamDebug,
-                    ) { Prefs.changeStreamDebug(it) }
-                    Spacer(Modifier.height(16.dp))
-                    SupportBlock()
-                    Spacer(Modifier.height(12.dp))
-                    Button(
-                        onClick = {
-                            scope.launch {
-                                val json = Support.pretty(Support.metrics(ctx))
-                                val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-                                    type = "application/json"
-                                    putExtra(android.content.Intent.EXTRA_TEXT, json)
-                                }
-                                ctx.startActivity(android.content.Intent.createChooser(send, null))
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) { Text(stringResource(R.string.about_export)) }
-                }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text(stringResource(R.string.about_export), modifier = Modifier.settingsAnchor(stringResource(R.string.about_export))) }
             }
-            }
-            Spacer(Modifier.height(24.dp))
         }
     }
 }
@@ -1122,70 +1081,28 @@ actual fun SettingsScreen(
 @Composable
 private fun NetworkSection() {
     val scope = rememberCoroutineScope()
-    LaunchedEffect(Unit) {
-        launch { StorageHealth.check() }
-        Endpoints.measure()
-    }
+    LaunchedEffect(Unit) { StorageHealth.check() }
     SettingSwitch(
         stringResource(R.string.storage_first),
         stringResource(R.string.storage_first_hint),
         Prefs.storageFirst,
     ) { Prefs.changeStorageFirst(it) }
     Spacer(Modifier.height(12.dp))
-    Text(stringResource(R.string.relay_title), fontWeight = FontWeight.Medium)
+    Text(stringResource(R.string.relay_title), modifier = Modifier.settingsAnchor(stringResource(R.string.relay_title)), fontWeight = FontWeight.Medium)
     Text(
         stringResource(R.string.relay_hint),
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         style = MaterialTheme.typography.bodySmall,
     )
     Spacer(Modifier.height(8.dp))
-    androidx.compose.material3.OutlinedButton(
-        enabled = !Endpoints.measuring,
-        onClick = {
-            scope.launch { StorageHealth.check() }
-            scope.launch { Endpoints.measure() }
-        },
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        if (Endpoints.measuring) {
-            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-            Spacer(Modifier.width(8.dp))
-        }
-        Text(stringResource(R.string.relay_measure))
-    }
-    Spacer(Modifier.height(8.dp))
-    val mode = Endpoints.relayMode
-    val active = Endpoints.activeNode
-    RelayRow(
-        selected = mode == Endpoints.AUTO,
-        title = stringResource(R.string.relay_auto),
-        subtitle = stringResource(R.string.relay_auto_sub, nodeLabel(active)),
-        ping = null,
-        onClick = { scope.launch { Endpoints.choose(Endpoints.AUTO) } },
-    )
-    val statuses = Endpoints.statuses.ifEmpty { Endpoints.nodes.map { NodeStatus(it, Endpoints.hostOf(it), null) } }
-    statuses.forEach { st ->
-        RelayRow(
-            selected = mode == st.node,
-            title = nodeLabel(st.node) + if (st.node == active) "  ·  " + stringResource(R.string.relay_in_use) else "",
-            subtitle = if (Endpoints.statuses.isEmpty() || !st.ok) st.host else st.host + "\n" + when {
-                st.tampered -> stringResource(R.string.relay_volume_tamper)
-                st.carries -> stringResource(R.string.relay_volume_ok, st.kbps ?: 0L)
-                st.bytes == null -> stringResource(R.string.relay_volume_unknown)
-                else -> stringResource(R.string.relay_volume_cut, ((st.bytes ?: 0L) / 1024).toInt())
-            },
-            ping = if (Endpoints.statuses.isEmpty()) "" else st.ms?.let { stringResource(R.string.relay_ms, it) } ?: stringResource(R.string.relay_down),
-            pingOk = st.ok && !st.cut,
-            onClick = { scope.launch { Endpoints.choose(st.node) } },
-        )
-    }
+    NetworkNodes { scope.launch { StorageHealth.check() } }
     Spacer(Modifier.height(16.dp))
     StorageStatusBlock()
 }
 
 @Composable
 private fun StorageStatusBlock() {
-    Text(stringResource(R.string.storage_status_title), fontWeight = FontWeight.Medium)
+    Text(stringResource(R.string.storage_status_title), modifier = Modifier.settingsAnchor(stringResource(R.string.storage_status_title)), fontWeight = FontWeight.Medium)
     Text(
         stringResource(R.string.storage_status_hint),
         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1211,65 +1128,24 @@ private fun StorageStatusBlock() {
             modifier = Modifier.padding(top = 6.dp),
         )
         list.forEach { probe ->
-            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        probe.relay?.let { stringResource(R.string.relay_node, it) } ?: stringResource(R.string.relay_direct),
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Medium,
-                    )
-                    Text(probe.host, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = .09f))
+            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(3.dp)) {
+                    Text(probe.relay?.let { stringResource(R.string.relay_node, it) } ?: stringResource(R.string.relay_direct),
+                        style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                    Text(probe.host, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Text(
-                    when (probe.state) {
-                        StorageState.Ok -> stringResource(R.string.relay_ms, probe.ms ?: 0L)
-                        StorageState.Failing -> stringResource(R.string.storage_status_failing, probe.code ?: 0)
-                        StorageState.Down -> stringResource(R.string.relay_down)
-                    },
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = if (probe.state == StorageState.Ok) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
-                    modifier = Modifier.padding(end = 8.dp),
-                )
+                ProbeMark(when (probe.state) {
+                    StorageState.Ok -> probe.ms?.let { stringResource(R.string.relay_ms, it) } ?: "—"
+                    StorageState.Failing -> stringResource(R.string.storage_status_failing, probe.code ?: 0)
+                    StorageState.Down -> stringResource(R.string.relay_down)
+                }, probe.state == StorageState.Ok)
             }
         }
     }
 }
 
-
-@Composable
-private fun nodeLabel(node: String): String =
-    if (node == Endpoints.DIRECT) stringResource(R.string.relay_direct) else stringResource(R.string.relay_node, node)
-
-@Composable
-private fun RelayRow(
-    selected: Boolean,
-    title: String,
-    subtitle: String,
-    ping: String?,
-    pingOk: Boolean = true,
-    onClick: () -> Unit,
-) {
-    Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        RadioButton(selected = selected, onClick = onClick)
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        if (ping != null) {
-            Text(
-                ping,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Bold,
-                color = if (pingOk) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
-                modifier = Modifier.padding(end = 8.dp),
-            )
-        }
-    }
-}
 
 @Composable
 private fun CarSection() {
@@ -1336,7 +1212,7 @@ private fun CarSection() {
     TextButton(onClick = { editing = CarScenario(id = CarScenarios.newId()) }) {
         Icon(painterResource(R.drawable.ic_plus), null, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(8.dp))
-        Text(stringResource(R.string.car_scenario_add))
+        Text(stringResource(R.string.car_scenario_add), modifier = Modifier.settingsAnchor(stringResource(R.string.car_scenario_add)))
     }
     Spacer(Modifier.height(12.dp))
     Text(
@@ -1671,42 +1547,46 @@ private fun CarDevicesDialog(
 }
 
 @Composable
-private fun SettingsRow(icon: Any, title: String, subtitle: String, onClick: () -> Unit) {
-    LocalSettingsSkin.current?.let {
-        it.row(icon, title, subtitle, onClick)
-        return
-    }
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            iconPainter(icon),
-            null,
-            modifier = Modifier.size(26.dp),
-            tint = MaterialTheme.colorScheme.onSurface,
-        )
-        Spacer(Modifier.width(16.dp))
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Text(
-                subtitle,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodyMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+private fun StreamQualityPicker() {
+    Text(stringResource(R.string.stream_quality), modifier = Modifier.settingsAnchor(stringResource(R.string.stream_quality)), fontWeight = FontWeight.Medium)
+    val options = listOf(
+        Triple(Prefs.QUALITY_AUTO, R.string.stream_quality_auto, R.string.stream_quality_auto_hint),
+        Triple(Prefs.QUALITY_SQ, R.string.stream_quality_sq, R.string.stream_quality_sq_hint),
+        Triple(Prefs.QUALITY_HQ, R.string.stream_quality_hq, R.string.stream_quality_hq_hint),
+        Triple(Prefs.QUALITY_UQ, R.string.stream_quality_uq, R.string.stream_quality_uq_hint),
+    )
+    val chosen = Prefs.streamQuality
+    val shown = if (chosen == Prefs.QUALITY_UQ && !Prefs.star) Prefs.QUALITY_HQ else chosen
+    options.forEach { (value, label, hint) ->
+        val locked = value == Prefs.QUALITY_UQ && !Prefs.star
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .alpha(if (locked) 0.5f else 1f)
+                .clickable(enabled = !locked) { Prefs.changeStreamQuality(value) },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            RadioButton(
+                selected = shown == value,
+                enabled = !locked,
+                onClick = { Prefs.changeStreamQuality(value) },
             )
+            Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
+                Text(stringResource(label), style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    stringResource(if (locked) R.string.stream_quality_locked else hint),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
         }
-        Icon(
-            painterResource(R.drawable.ic_chevron_down),
-            null,
-            modifier = Modifier.size(20.dp).rotate(-90f),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
     }
+}
+
+@Composable
+private fun SettingsRow(icon: Any, title: String, subtitle: String, onClick: () -> Unit) {
+    LocalSettingsSkin.current?.let { it.row(icon, title, subtitle, onClick); return }
+    SettingsActionRow(iconPainter(icon), title, subtitle, onClick)
 }
 
 @Composable
@@ -1716,17 +1596,7 @@ private fun SettingSwitch(
     checked: Boolean,
     enabled: Boolean = true,
     onChange: (Boolean) -> Unit,
-) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f).alpha(if (enabled) 1f else 0.5f)) {
-            Text(title, fontWeight = FontWeight.Medium)
-            Spacer(Modifier.height(2.dp))
-            Text(hint, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-        }
-        Spacer(Modifier.width(12.dp))
-        Switch(checked = checked, enabled = enabled, onCheckedChange = onChange)
-    }
-}
+) = SettingsToggle(title, hint, checked, enabled, onChange)
 
 @Composable
 private fun RgbPicker(color: Int, onChange: (Int) -> Unit, onReset: () -> Unit) {
@@ -1839,7 +1709,7 @@ private fun fmtBytes(b: Long): String {
 
 @Composable
 private fun ColorPresets() {
-    Text(stringResource(R.string.accent_color), fontWeight = FontWeight.Medium)
+    Text(stringResource(R.string.accent_color), modifier = Modifier.settingsAnchor(stringResource(R.string.accent_color)), fontWeight = FontWeight.Medium)
     Spacer(Modifier.height(8.dp))
     Row(
         Modifier.fillMaxWidth().horizontalScroll(androidx.compose.foundation.rememberScrollState()),
@@ -1850,7 +1720,7 @@ private fun ColorPresets() {
         }
     }
     Spacer(Modifier.height(16.dp))
-    Text(stringResource(R.string.background_color), fontWeight = FontWeight.Medium)
+    Text(stringResource(R.string.background_color), modifier = Modifier.settingsAnchor(stringResource(R.string.background_color)), fontWeight = FontWeight.Medium)
     Spacer(Modifier.height(8.dp))
     Row(
         Modifier.fillMaxWidth().horizontalScroll(androidx.compose.foundation.rememberScrollState()),
@@ -2004,11 +1874,105 @@ private fun SupportBlock() {
                     }
                 },
                 modifier = Modifier.fillMaxWidth(),
-            ) { Text(stringResource(R.string.support_discord)) }
+            ) { Text(stringResource(R.string.support_discord), modifier = Modifier.settingsAnchor(stringResource(R.string.support_discord))) }
             Row {
                 Spacer(Modifier.weight(1f))
                 TextButton(onClick = { pick = null }) { Text(stringResource(R.string.cancel)) }
             }
         }
     }
+}
+
+@Composable
+private fun androidSettingsFeatures(page: Int): List<SettingsFeature> = when (page) {
+    Sec.ACCOUNT -> listOf(
+        SettingsFeature(stringResource(R.string.account_sync_title), stringResource(R.string.account_sync_hint)),
+        SettingsFeature(stringResource(R.string.link_share_title)),
+        SettingsFeature(stringResource(R.string.link_scan_title)),
+        SettingsFeature(stringResource(R.string.blocked_title)),
+        SettingsFeature(stringResource(R.string.api_server), stringResource(R.string.api_server_hint)),
+        SettingsFeature(stringResource(R.string.logout)),
+    )
+    Sec.VISUAL -> listOf(
+        SettingsFeature(stringResource(R.string.theme)),
+        SettingsFeature(stringResource(R.string.language)),
+        SettingsFeature(stringResource(R.string.icon_title), "launcher icon значок"),
+        SettingsFeature(stringResource(R.string.video_artwork), "video artwork видео"),
+        SettingsFeature(stringResource(R.string.cover_video_order), listOf(stringResource(R.string.cover_video_clip), stringResource(R.string.cover_video_loop), stringResource(R.string.cover_video_generated)).joinToString(" "), anchor = stringResource(if (Prefs.videoArtwork) R.string.cover_video_order else R.string.video_artwork)),
+        SettingsFeature(stringResource(R.string.immersive_artwork), stringResource(R.string.immersive_artwork_hint) + " immersive иммерсивный иммерсив обложка"),
+        SettingsFeature(stringResource(R.string.immersive_zoom), "immersive zoom иммерсив масштаб", anchor = if (Prefs.immersiveArtwork) stringResource(R.string.immersive_zoom) else stringResource(R.string.immersive_artwork)),
+        SettingsFeature(stringResource(R.string.hide_title_artists), stringResource(R.string.hide_title_artists_hint)),
+        SettingsFeature(stringResource(R.string.stream_tags), stringResource(R.string.stream_tags_hint)),
+        SettingsFeature(stringResource(R.string.accent_color)),
+        SettingsFeature(stringResource(R.string.background_color)),
+    )
+    Sec.STORAGE -> listOf(
+        SettingsFeature(stringResource(R.string.cache_limit), "cache кэш кеш"),
+        SettingsFeature(stringResource(R.string.cache_keep), "cache кэш кеш"),
+        SettingsFeature(stringResource(R.string.crossfade), stringResource(R.string.crossfade_hint) + " crossfade кроссфейд кроссфейд фейд"),
+        SettingsFeature(stringResource(R.string.crossfade_length), "crossfade кроссфейд fade", anchor = if (Prefs.crossfade) stringResource(R.string.crossfade_length) else stringResource(R.string.crossfade)),
+        SettingsFeature(stringResource(R.string.offline_mode)),
+        SettingsFeature(stringResource(R.string.offline_auto), stringResource(R.string.offline_auto_hint)),
+        SettingsFeature(stringResource(R.string.stream_quality), "SQ HQ UQ"),
+        SettingsFeature(stringResource(R.string.download_quality), stringResource(R.string.download_quality_hint) + " SQ HQ UQ"),
+        SettingsFeature(stringResource(R.string.upgrade_quality), stringResource(R.string.upgrade_quality_hint), anchor = stringResource(R.string.download_quality)),
+        SettingsFeature(stringResource(R.string.download_song_covers)),
+        SettingsFeature(stringResource(R.string.integrity_check)),
+        SettingsFeature(stringResource(R.string.anon_fallback), stringResource(R.string.anon_fallback_hint)),
+        SettingsFeature(stringResource(R.string.auto_cache_likes), stringResource(R.string.auto_cache_likes_hint)),
+        SettingsFeature(stringResource(R.string.prefetch_wifi_only), stringResource(R.string.prefetch_wifi_only_hint)),
+        SettingsFeature(stringResource(R.string.sibling_share)),
+        SettingsFeature(stringResource(R.string.storage_cache_clear)),
+    )
+    Sec.ADVANCED -> listOf(
+        SettingsFeature(stringResource(R.string.background_image), stringResource(R.string.background_image_hint)),
+        SettingsFeature(stringResource(R.string.background_blur), stringResource(R.string.background_blur_hint), anchor = stringResource(R.string.background_image)),
+        SettingsFeature(stringResource(R.string.background_blur_amount), anchor = stringResource(R.string.background_image)),
+        SettingsFeature(stringResource(R.string.background_dim), anchor = stringResource(R.string.background_image)),
+        SettingsFeature(stringResource(R.string.header_alpha)),
+        SettingsFeature(stringResource(R.string.accent_custom)),
+        SettingsFeature(stringResource(R.string.background_custom), stringResource(R.string.background_custom_hint)),
+        SettingsFeature(stringResource(R.string.text_color_custom)),
+        SettingsFeature(stringResource(R.string.theme_share), stringResource(R.string.theme_share_hint)),
+        SettingsFeature(stringResource(R.string.theme_export)),
+        SettingsFeature(stringResource(R.string.theme_import)),
+    )
+    Sec.EQUALIZER -> listOf(
+        SettingsFeature(stringResource(R.string.eq_preamp), "preamp предусилитель"),
+        SettingsFeature(stringResource(R.string.eq_preset_title)),
+        SettingsFeature(stringResource(R.string.eq_track_save), anchor = stringResource(R.string.eq_preamp)),
+        SettingsFeature(stringResource(R.string.eq_import), stringResource(R.string.eq_import_hint), anchor = stringResource(R.string.eq_preset_title)),
+        SettingsFeature(stringResource(R.string.eq_export), anchor = stringResource(R.string.eq_preset_title)),
+        SettingsFeature(stringResource(R.string.speed_label), "speed темп"),
+        SettingsFeature(stringResource(R.string.pitch_label), "pitch питч тон высота"),
+        SettingsFeature(stringResource(R.string.pitch_follow), stringResource(R.string.pitch_follow_hint) + " pitch тон пластинка"),
+    )
+    Sec.CAR -> listOf(
+        SettingsFeature(stringResource(R.string.car_autoplay), stringResource(R.string.car_autoplay_hint) + " Bluetooth Auto"),
+        SettingsFeature(stringResource(R.string.car_scenario_add)),
+    )
+    Sec.IMPORT -> listOf(
+        SettingsFeature(stringResource(R.string.import_guide)),
+        SettingsFeature(stringResource(R.string.import_link_title)),
+        SettingsFeature(stringResource(R.string.import_accounts)),
+    )
+    Sec.NETWORK -> listOf(
+        SettingsFeature(stringResource(R.string.storage_first), stringResource(R.string.storage_first_hint)),
+        SettingsFeature(stringResource(R.string.relay_title)),
+        SettingsFeature(stringResource(R.string.relay_measure)),
+        SettingsFeature(stringResource(R.string.storage_status_title)),
+    )
+    Sec.ABOUT -> listOf(
+        SettingsFeature(stringResource(R.string.stream_debug), stringResource(R.string.stream_debug_hint)),
+        SettingsFeature(stringResource(R.string.about_export), "logs логи диагностика"),
+        SettingsFeature(stringResource(R.string.support_app), stringResource(R.string.support_app_hint)),
+        SettingsFeature(stringResource(R.string.support_api), stringResource(R.string.support_api_hint)),
+    )
+    Sec.LINKS -> listOf(
+        SettingsFeature(stringResource(R.string.open_links_title)),
+    )
+    Sec.LOGS -> listOf(
+        SettingsFeature(stringResource(R.string.logs_clear)),
+    )
+    else -> emptyList()
 }

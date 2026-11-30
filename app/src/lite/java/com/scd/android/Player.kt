@@ -460,7 +460,7 @@ fun NowPlayingScreen(
                         contentDescription = null,
                         modifier = Modifier
                             .fillMaxSize()
-                            .graphicsLayer { scaleX = 1.25f; scaleY = 1.25f },
+                            .immersiveZoom(125),
                         contentScale = ContentScale.Crop,
                     )
                     Box(
@@ -521,7 +521,7 @@ fun NowPlayingScreen(
                         Modifier.fillMaxWidth().padding(top = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        IconButton(onClick = onClose) {
+                        IconButton(onClick = onClose, modifier = Modifier.artworkHalo(immersive, titleColor)) {
                             Icon(painterResource(R.drawable.ic_chevron_down), iconLabel(R.drawable.ic_chevron_down), tint = titleColor)
                         }
                         Spacer(Modifier.weight(1f))
@@ -620,7 +620,7 @@ fun NowPlayingScreen(
                             var titleOverflows by remember(shownTitle) { mutableStateOf(false) }
                             Text(
                                 shownTitle,
-                                style = MaterialTheme.typography.headlineSmall,
+                                style = MaterialTheme.typography.headlineSmall.overArtwork(immersive, titleColor),
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 softWrap = false,
@@ -804,7 +804,7 @@ fun NowPlayingScreen(
                             )
                         }
                         Spacer(Modifier.width(12.dp))
-                        IconButton(onClick = { controller.seekToPrevious() }, modifier = Modifier.size(56.dp)) {
+                        IconButton(onClick = { controller.seekToPrevious() }, modifier = Modifier.size(56.dp).artworkHalo(immersive, titleColor)) {
                             Icon(painterResource(R.drawable.ic_prev), iconLabel(R.drawable.ic_prev), modifier = Modifier.size(36.dp), tint = titleColor)
                         }
                         Spacer(Modifier.width(12.dp))
@@ -825,7 +825,7 @@ fun NowPlayingScreen(
                             }
                         }
                         Spacer(Modifier.width(12.dp))
-                        IconButton(onClick = { controller.seekToNext() }, modifier = Modifier.size(56.dp)) {
+                        IconButton(onClick = { controller.seekToNext() }, modifier = Modifier.size(56.dp).artworkHalo(immersive, titleColor)) {
                             Icon(painterResource(R.drawable.ic_next), iconLabel(R.drawable.ic_next), modifier = Modifier.size(36.dp), tint = titleColor)
                         }
                         Spacer(Modifier.width(12.dp))

@@ -27,7 +27,7 @@ private object QueuedTracks {
 
 fun Track.toMediaItem(): MediaItem {
     QueuedTracks.put(this)
-    val local = if (Downloads.isDownloaded(urn)) Downloads.fileFor(urn) else null
+    val uri = if (Downloads.isDownloaded(urn)) downloadUri(urn) else Api.streamUrl(urn).toUri()
     val gp = goPlus
     if (gp) ScDataSource.markGoPlus(urn)
     ScDataSource.noteStorageQuality(urn, scdMeta?.storage_quality)
@@ -36,7 +36,7 @@ fun Track.toMediaItem(): MediaItem {
     val artwork = localArt?.let { File(it).toUri() } ?: Api.artworkUrl(artwork_url)?.toUri()
     return MediaItem.Builder()
         .setMediaId(urn)
-        .setUri(local?.toUri() ?: Api.streamUrl(urn).toUri())
+        .setUri(uri)
         .setMediaMetadata(
             MediaMetadata.Builder()
                 .setTitle(title)

@@ -30,6 +30,7 @@ class DarwinHttpEngine : HttpEngine {
         HttpProfile.SHORT_LINK -> Limits(8.0, 8.0, noCache = true)
         HttpProfile.LOGOUT -> Limits(15.0, 15.0)
         HttpProfile.REFRESH -> Limits(45.0, 45.0)
+        HttpProfile.GATEWAY -> Limits(10.0, 20.0, noCache = true)
         HttpProfile.VOLUME -> Limits(6.0, 20.0, noCache = true)
         HttpProfile.QUICK -> Limits(4.0, 5.0, noCache = true)
         HttpProfile.ANON -> Limits(8.0, 12.0, noCache = true)
@@ -51,7 +52,7 @@ class DarwinHttpEngine : HttpEngine {
     private fun sessionFor(p: HttpProfile): NSURLSession =
         sessions.getOrPut(p) {
             val l = limits(p)
-            val config = NSURLSessionConfiguration.defaultSessionConfiguration
+            val config = if (p == HttpProfile.GATEWAY) NSURLSessionConfiguration.ephemeralSessionConfiguration else NSURLSessionConfiguration.defaultSessionConfiguration
             config.timeoutIntervalForRequest = l.request
             config.timeoutIntervalForResource = l.resource
             config.HTTPMaximumConnectionsPerHost = 8
@@ -142,6 +143,10 @@ private class RedirectGuard : NSObject(), NSURLSessionTaskDelegateProtocol {
         newRequest: NSURLRequest,
         completionHandler: (NSURLRequest?) -> Unit,
     ) {
+        if (task.originalRequest?.URL?.host in ProRelay.nodes.map { "$it.pro.scnative.dev" }) {
+            completionHandler(null)
+            return
+        }
         val target = newRequest.URL?.absoluteString.orEmpty()
         if (Endpoints.trustedUrl(target)) {
             completionHandler(newRequest)
@@ -167,7 +172,12 @@ private class RedirectGuard : NSObject(), NSURLSessionTaskDelegateProtocol {
 private val unreachableCodes = setOf(-1003L, -1004L, -1006L, -1009L, -1200L)
 
 private fun NSError.toIo(): IOException =
-    if (code in unreachableCodes) UnreachableException(localizedDescription) else IOException(localizedDescription)
+    if (code in unreachableCodes) UnreachableException(localizedDescription, when (code) {
+        -1003L, -1006L -> 0
+        -1004L -> 1
+        -1200L -> 2
+        else -> null
+    }) else IOException(localizedDescription)
 
 private fun NSHTTPURLResponse?.headerMap(): Map<String, String> {
     val out = HashMap<String, String>()

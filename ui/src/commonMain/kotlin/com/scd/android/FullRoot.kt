@@ -267,12 +267,15 @@ fun FullMain(controller: QueuePlayer?, offlineGuest: Boolean, onSignOut: () -> U
 
     val top = nav.top
     val immersive = top == Screen.WaveS || top == Screen.SettingsS
+    val settingsBackdrop = if (top == Screen.SettingsS && LocalFx.current.blur) remember { HazeState() } else null
     val dockPad = if (immersive) 0.dp else if (NowPlaying.urn != null) 160.dp else 88.dp
-    androidx.compose.runtime.CompositionLocalProvider(LocalNav provides nav, LocalDockPadding provides dockPad) {
+    androidx.compose.runtime.CompositionLocalProvider(LocalNav provides nav, LocalDockPadding provides dockPad,
+        LocalSettingsBackdrop provides settingsBackdrop) {
         val screens = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
         Box(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize().hazeSource(haze)) {
-                Backdrop(colors = soundprintColors(), stars = true)
+                Backdrop(colors = soundprintColors(), stars = true,
+                    modifier = if (settingsBackdrop != null) Modifier.hazeSource(settingsBackdrop) else Modifier)
                 AnimatedContent(
                     targetState = top ?: tab,
                     contentKey = { screenKey(it) },
@@ -356,7 +359,7 @@ fun FullMain(controller: QueuePlayer?, offlineGuest: Boolean, onSignOut: () -> U
                     exit = fadeOut(tween(200)) + slideOutVertically(tween(300)) { it / 2 },
                 ) {
                     Column {
-                        LiquidPillDock(controller, haze, onOpen = { nav.player = true })
+                        LiquidPillDock(controller, haze, videoVisible = !nav.player, onOpen = { nav.player = true })
                         if (NowPlaying.urn != null) Spacer(Modifier.height(10.dp))
                         if (!offlineGuest) {
                             FloatingTabDock(
@@ -434,16 +437,6 @@ fun SettingsGlass(onSignOut: () -> Unit) {
                 },
                 visualExtras = { EffectsPicker() },
                 accountExtras = {
-                    if (!Prefs.offline && Prefs.userUrn != null) {
-                        var auraOpen by remember { mutableStateOf(false) }
-                        SettingsLink(Res.drawable.ic_wave, stringResource(Res.string.aura_title), stringResource(if (Prefs.star) Res.string.aura_sub else Res.string.aura_star_only)) {
-                            auraOpen = true
-                        }
-                        if (auraOpen) AuraPickerDialog(onDismiss = { auraOpen = false })
-                        SettingsLink(Res.drawable.ic_stats, stringResource(Res.string.stats_title), stringResource(Res.string.stats_sub)) {
-                            nav.push(Screen.StatsS)
-                        }
-                    }
                     if (!Prefs.offline) {
                         SettingsLink(Res.drawable.ic_thumb_down, stringResource(Res.string.disliked), stringResource(Res.string.disliked_sub)) {
                             nav.push(Screen.DislikedS)
@@ -476,7 +469,7 @@ private fun EffectsPicker() {
             GlassChip(stringResource(label), active = current == mode, onClick = { Prefs.changeEffects(mode.key) })
         }
     }
-    Spacer(Modifier.height(18.dp))
+    Spacer(Modifier.height(4.dp))
 }
 
 private fun screenKey(target: Any): String = when (target) {

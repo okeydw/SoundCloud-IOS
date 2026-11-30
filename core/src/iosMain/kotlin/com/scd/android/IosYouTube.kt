@@ -36,6 +36,9 @@ data class YtAudio(
     val client: String,
 )
 
+data class YtPicture(val url: String, val mime: String, val width: Int, val height: Int, val fps: Int,
+                     val bitrate: Int, val length: Long, val userAgent: String)
+
 data class YtAccount(val name: String, val avatar: String?)
 
 data class YtPlaylist(val id: String, val title: String, val items: List<YtVideo>)
@@ -234,23 +237,85 @@ class YouTubeClient(
 
     private fun thumbFor(id: String) = "https://i.ytimg.com/vi/$id/hqdefault.jpg"
 
+    private suspend fun playerResponse(c: Client, id: String) =
+        call(
+            c, "player",
+            buildJsonObject {
+                put("videoId", id)
+                put("contentCheckOk", true)
+                put("racyCheckOk", true)
+                putJsonObject("playbackContext") {
+                    putJsonObject("contentPlaybackContext") { put("html5Preference", "HTML5_PREF_WANTS") }
+                }
+            },
+        )
+
+    suspend fun pictureFormats(id: String): List<YtPicture> {
+        require(Regex("[A-Za-z0-9_-]{11}").matches(id))
+        val first = collectPictures(id)
+        if (first.isNotEmpty()) return first
+        ensureVisitor()
+        return collectPictures(id, requireResponse = true)
+    }
+
+    private suspend fun collectPictures(id: String, requireResponse: Boolean = false): List<YtPicture> {
+        val pictures = mutableListOf<YtPicture>()
+        var answered = false
+        for (client in clients) {
+            val res = try { playerResponse(client, id) }
+                catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (_: Exception) { continue }
+            if (str(res, "playabilityStatus", "status") != "OK") continue
+            answered = true
+            val formats = (el(res, "streamingData", "adaptiveFormats") as? JsonArray).orEmpty() +
+                (el(res, "streamingData", "formats") as? JsonArray).orEmpty()
+            for (format in formats) {
+                val mime = str(format, "mimeType") ?: continue
+                if (!mime.startsWith("video/")) continue
+                val url = str(format, "url") ?: continue
+                val host = url.removePrefix("https://").substringBefore('/')
+                if (!url.startsWith("https://") || !host.matches(Regex("[A-Za-z0-9.-]+")) ||
+                    !(host == "googlevideo.com" || host.endsWith(".googlevideo.com"))) continue
+                pictures += YtPicture(url, mime, str(format, "width")?.toIntOrNull() ?: 0,
+                    str(format, "height")?.toIntOrNull() ?: 0, str(format, "fps")?.toIntOrNull() ?: 0,
+                    str(format, "bitrate")?.toIntOrNull() ?: 0, str(format, "contentLength")?.toLongOrNull() ?: 0,
+                    client.userAgent)
+            }
+        }
+        check(answered || !requireResponse) { "Video formats unavailable" }
+        return pictures.distinctBy { it.url }.sortedWith(compareByDescending<YtPicture> { it.width.toLong() * it.height }
+            .thenByDescending { it.fps }.thenByDescending { it.bitrate })
+    }
+
+    suspend fun captions(id: String): LyricsResponse? {
+        if (!Regex("[A-Za-z0-9_-]{11}").matches(id)) return null
+        for (client in (listOf(web) + clients).distinct()) {
+            val response = try { playerResponse(client, id) }
+                catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (_: Exception) { continue }
+            val tracks = el(response, "captions", "playerCaptionsTracklistRenderer", "captionTracks") as? JsonArray ?: continue
+            val ordered = tracks.sortedWith(compareBy({ str(it, "kind") == "asr" }, { str(it, "languageCode") != Prefs.language }))
+            for (track in ordered) {
+                val url = str(track, "baseUrl") ?: continue
+                if (!Regex("""https://(?:www[.])?youtube[.]com/api/timedtext[?][^\s#]+""").matches(url)) continue
+                val requestUrl = url + "&fmt=json3"
+                val body = try {
+                    val result = Http.execute(HttpRequest(requestUrl, headers = listOf("User-Agent" to client.userAgent), profile = HttpProfile.SLOW))
+                    if (result.isSuccessful && result.body.size <= 2_000_000) result.text() else null
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
+                if (body != null) youtubeCaptionText(body, str(track, "languageCode").orEmpty())?.let { return it }
+            }
+        }
+        return null
+    }
+
     suspend fun video(id: String): Pair<YtVideo, List<YtAudio>> {
         var lastReason = "no client answered"
         for (attempt in 0..1) {
             if (attempt == 1) ensureVisitor()
             for (c in clients) {
                 val res = runCatching {
-                    call(
-                        c, "player",
-                        buildJsonObject {
-                            put("videoId", id)
-                            put("contentCheckOk", true)
-                            put("racyCheckOk", true)
-                            putJsonObject("playbackContext") {
-                                putJsonObject("contentPlaybackContext") { put("html5Preference", "HTML5_PREF_WANTS") }
-                            }
-                        },
-                    )
+                    playerResponse(c, id)
                 }.getOrElse {
                     if (it is kotlinx.coroutines.CancellationException) throw it
                     lastReason = it.message ?: "error"
@@ -470,9 +535,12 @@ object YouTubeImport {
             }.getOrNull() ?: continue
             if (!StreamFiles.looksLikeAudio(bytes)) continue
             Logs.add("youtube", "${track.title.take(24)}: ${a.client} ${a.mime.substringBefore(';')} ${a.bitrate / 1000}k")
+            YoutubeCaptions.afterDownload(id)
             return bytes
         }
         last?.let { throw it }
         return null
     }
 }
+
+internal actual suspend fun fetchYoutubeCaptions(id: String) = YouTubeImport.client.captions(id)

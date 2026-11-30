@@ -14,8 +14,31 @@ object Likes {
 
     var onLiked: (Track) -> Unit = {}
 
+    private var superlikes by mutableStateOf(emptySet<String>())
+    fun isSuperliked(urn: String) = urn in superlikes && changes[urn]?.liked != false
+
+    suspend fun refreshSuperlikes() {
+        val session = Api.sessionId ?: return
+        val ids = HashSet<String>()
+        var offset = 0
+        while (session == Api.sessionId && !Prefs.offline) {
+            val page = Api.superlikes(offset)
+            page.collection.mapTo(ids) { it.urn }
+            val link = page.next_href ?: break
+            offset = link.substringAfter('?').split('&').firstOrNull { it.startsWith("offset=") }
+                ?.substringAfter('=')?.toIntOrNull()?.takeIf { it > offset } ?: return
+        }
+        locked(lock) {
+            if (session == Api.sessionId && !Prefs.offline) {
+                superlikes = ids
+                sp?.edit()?.putStringSet("superlikes", ids)?.apply()
+            }
+        }
+    }
+
     fun init(store: KvStore) {
         sp = store
+        superlikes = store.getStringSet("superlikes", emptySet())?.toSet().orEmpty()
         LibraryPages.store = sp
         urns = sp?.getStringSet("urns", emptySet())?.toSet() ?: emptySet()
         changes = runCatching { json.decodeFromString(serializer, sp?.getString("changes", null) ?: "[]") }
@@ -79,6 +102,8 @@ object Likes {
     fun reset() = locked(lock) {
         version++
         manualOrder = LikedTrackOrder()
+        superlikes = emptySet()
+        sp?.edit()?.remove("superlikes")?.apply()
         changes = emptyMap()
         urns = emptySet()
         LibraryPages.clear()
