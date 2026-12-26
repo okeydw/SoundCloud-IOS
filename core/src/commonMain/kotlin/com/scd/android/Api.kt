@@ -7,7 +7,12 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.io.IOException
 import kotlinx.serialization.DeserializationStrategy
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.nullable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
@@ -193,7 +198,13 @@ object Api {
     }
 
     suspend fun resolve(url: String): ResolveResult? = withContext(IoDispatcher) {
-        val clean = normalizeLink(shareUrl(expandShortLink(url)))
+        val expanded = expandShortLink(Links.withScheme(url))
+        val target = if (expanded.substringAfter("://").substringBefore('/').equals("w.soundcloud.com", true)) {
+            val inner = Links.widgetTarget(expanded) ?: return@withContext null
+            Links.widgetResource(inner)?.let { return@withContext it }
+            expandShortLink(inner)
+        } else expanded
+        val clean = normalizeLink(shareUrl(target))
         val track = looksLikeTrack(clean)
         if (track) resolveOnStream(clean)?.let { return@withContext it }
         val viaApi = runCatching { getJson("$API_BASE/resolve?url=${enc(clean)}", ResolveResult.serializer()) }
@@ -269,6 +280,7 @@ object Api {
             }
             cursor?.takeIf { it.isNotEmpty() }?.let { append("&cursor=${enc(it)}") }
             hideListened?.let { append("&hide_listened=${if (it) 1 else 0}") }
+            append("&hide_liked=${if (Prefs.waveHideLiked) 1 else 0}")
         }
         val payload = getJson(url, WavePayload.serializer(), fresh = true)
         val ids = payload.tracks.map { it.id.content.removePrefix("soundcloud:tracks:") }
@@ -432,9 +444,9 @@ object Api {
         }.onFailure { Logs.add("auth", "logout failed: ${it::class.simpleName}") }
     }
 
-    suspend fun likedTracks(page: Int = 0, limit: Int = 50, fresh: Boolean = false): PagedTracks {
+    suspend fun likedTracks(page: Int = 0, limit: Int = 50, fresh: Boolean = false, requireSnapshot: Boolean = false): PagedTracks {
         val session = sessionId
-        return getReadyJson("$API_BASE/me/likes/tracks?limit=$limit&page=$page", PagedTracks.serializer(), fresh).also {
+        return getReadyJson("$API_BASE/me/likes/tracks?limit=$limit&page=$page", PagedTracks.serializer(), fresh, requireSnapshot).also {
             if (limit == 50 && it.snapshotReady) LibraryPages.save(LibraryPages.ListKind.LIKES, page, it.collection, it.has_more, session)
         }
     }
@@ -492,6 +504,7 @@ object Api {
                 val obj = json.parseToJsonElement(res.text()).jsonObject
                 val tag = obj["tag_name"]?.jsonPrimitive?.contentOrNull ?: return@run null
                 val url = obj["html_url"]?.jsonPrimitive?.contentOrNull?.takeIf { it.startsWith("https://github.com/okeydw/$repo/releases/") } ?: "https://github.com/okeydw/$repo/releases"
+                val notes = obj["body"]?.jsonPrimitive?.contentOrNull.orEmpty()
                 val assets = (obj["assets"] as? kotlinx.serialization.json.JsonArray).orEmpty().mapNotNull { el ->
                     val a = el as? kotlinx.serialization.json.JsonObject ?: return@mapNotNull null
                     val name = a["name"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
@@ -499,9 +512,27 @@ object Api {
                     val size = a["size"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 0L
                     ApkAsset(name, link, size)
                 }.filter { it.name.endsWith(if (ios) ".ipa" else ".apk", ignoreCase = true) && it.url.startsWith("https://github.com/okeydw/$repo/releases/download/") }
-                ReleaseInfo(tag, url, assets)
+                ReleaseInfo(tag, url, assets, notes)
             }
         }.getOrNull()
+    }
+
+    suspend fun releaseChangelog(tag: String, lang: String, ios: Boolean = false): ChangelogRelease? = withContext(IoDispatcher) {
+        val repo = if (ios) "SoundCloud-iOS" else "SoundCloud-Android"
+        for (path in ChangelogParser.pathsForLanguage(lang)) {
+            val parsed = runCatching {
+                val res = Http.execute(
+                    HttpRequest(
+                        "https://raw.githubusercontent.com/okeydw/$repo/main/$path",
+                        forceNetwork = true,
+                    ),
+                )
+                if (!res.isSuccessful) return@runCatching null
+                ChangelogParser.parseSection(res.text(), tag)
+            }.getOrNull()
+            if (parsed != null) return@withContext parsed
+        }
+        null
     }
 
     suspend fun linkClaim(claimToken: String, pull: Boolean): LinkClaim = withContext(IoDispatcher) {
@@ -578,10 +609,13 @@ object Api {
     suspend fun subscription(): Subscription =
         getJson("$API_BASE/me/subscription", Subscription.serializer())
 
-    suspend fun healthOk(): Boolean = withContext(IoDispatcher) {
-        runCatching {
-            Http.execute(HttpRequest("$CONTROL_BASE/health", headers = listOf(PROBE_HEADER to "1"), profile = HttpProfile.PROBE, forceNetwork = true, discardBody = true)).isSuccessful
-        }.getOrDefault(false)
+    internal suspend fun healthOk(node: String): Boolean = withContext(IoDispatcher) {
+        val pro = node in ProRelay.nodes
+        val host = if (pro) "api.scnative.dev" else Endpoints.hostOf(node)
+        val req = HttpRequest("https://$host/health", headers = listOf(PROBE_HEADER to "1"),
+            profile = HttpProfile.HEALTH, forceNetwork = true, queued = true, discardBody = true)
+        val response = if (pro) MobileGateway.execute(node, req) else Http.engine.execute(req)
+        response.isSuccessful && response.finalUrl == req.url
     }
 
     suspend fun catalogArtist(id: String): CatalogArtist =
@@ -601,6 +635,20 @@ object Api {
         return getJson("$API_BASE/history/stats?period=$period&utcOffset=$offset", ListeningStats.serializer(), fresh)
     }
 
+    suspend fun recapStatus(): RecapWindowStatus =
+        getJson("$API_BASE/history/recap/status", RecapWindowStatus.serializer(), fresh = true)
+
+    suspend fun yearRecap(year: Int? = null, fresh: Boolean = false): RecapResponse {
+        val offset = utcOffsetMinutes()
+        val y = year?.let { "&year=$it" }.orEmpty()
+        return getJson("$API_BASE/history/recap?utcOffset=$offset$y", RecapResponse.serializer(), fresh)
+    }
+
+    suspend fun setRecapTwinVisibility(visible: Boolean): Boolean {
+        val body = buildJsonObject { put("visible", visible) }
+        return json.decodeFromString(RecapTwinVisibilityResponse.serializer(), mutate("POST", "/history/recap/twin-visibility", jsonBody(body.toString()))).visible
+    }
+
     suspend fun userAura(urn: String): AuraInfo =
         getJson("$API_BASE/users/${enc(urn)}/aura", AuraInfo.serializer(), fresh = true)
 
@@ -610,6 +658,48 @@ object Api {
             if (hex != null) put("custom_hex", hex)
         }
         mutate("PUT", "/me/aura", jsonBody(body.toString()))
+    }
+
+    suspend fun userNickStyle(urn: String): NickStyleInfo? =
+        getJson("$API_BASE/users/${enc(urn)}/nick-style", NickStyleInfo.serializer().nullable, fresh = true)
+
+    suspend fun saveNickStyle(style: NickStyleInfo): NickStyleInfo {
+        val body = buildJsonObject {
+            put("font_kind", style.font_kind)
+            if (style.font_id != null) put("font_id", style.font_id) else put("font_id", JsonNull)
+            put("gradient_colors", JsonArray(style.gradient_colors.map(::JsonPrimitive)))
+            put("gradient_angle", style.gradient_angle)
+            put("gradient_speed", style.gradient_speed)
+            if (style.glow_color != null) put("glow_color", style.glow_color) else put("glow_color", JsonNull)
+            put("glow_intensity", style.glow_intensity)
+        }
+        val raw = mutate("PUT", "/me/nick-style", jsonBody(body.toString()))
+        return json.decodeFromString(NickStyleInfo.serializer(), raw)
+    }
+
+    suspend fun deleteNickStyle() {
+        mutate("DELETE", "/me/nick-style", null)
+    }
+
+    suspend fun myCustomFonts(): List<CustomFontMeta> =
+        getJson("$API_BASE/me/fonts", ListSerializer(CustomFontMeta.serializer()), fresh = true)
+
+    suspend fun deleteCustomFont(fontId: String) {
+        mutate("DELETE", "/me/fonts/${enc(fontId)}", null)
+    }
+
+    suspend fun userTag(urn: String): UserTagInfo? =
+        getJson("$API_BASE/users/${enc(urn)}/tag", UserTagInfo.serializer().nullable, fresh = true)
+
+    suspend fun myTags(): MyTagsResponse =
+        getJson("$API_BASE/me/tags", MyTagsResponse.serializer(), fresh = true)
+
+    suspend fun setMyActiveTag(tagId: String?): UserTagInfo? {
+        val body = buildJsonObject {
+            if (tagId != null) put("tag_id", tagId) else put("tag_id", JsonNull)
+        }
+        val raw = mutate("PUT", "/me/tag/active", jsonBody(body.toString()))
+        return json.decodeFromString(UserTagInfo.serializer().nullable, raw)
     }
 
     suspend fun blockedArtists(): List<BlockedArtist> =
@@ -631,10 +721,12 @@ object Api {
         getJson(API_BASE + "/lyrics/candidates?q=" + enc(query) + "&duration=" + duration.coerceAtLeast(0),
             LyricCandidates.serializer()).candidates
 
-    suspend fun savePersonalLyrics(urn: String, text: String, candidateId: Long?): LyricsResponse {
+    suspend fun savePersonalLyrics(urn: String, text: String, candidateId: Long?, plainFallback: String? = null): LyricsResponse {
+        val payload = buildPersonalLyricsPayload(text, candidateId, plainFallback)
         val body = buildJsonObject {
-            if (candidateId != null) put("lrclibId", candidateId)
-            else put(if (parseLrc(text).any { it.text.isNotBlank() }) "syncedLrc" else "plainText", text)
+            payload.syncedLrc?.let { put("syncedLrc", it) }
+            payload.plainText?.let { put("plainText", it) }
+            payload.lrclibId?.let { put("lrclibId", it) }
         }
         return json.decodeFromString(LyricsResponse.serializer(), mutate("PUT", "/lyrics/" + enc(urn) + "/own", jsonBody(body.toString())))
     }
@@ -648,6 +740,15 @@ object Api {
 
     suspend fun startMobileAccess(): MobileLink =
         json.decodeFromString(MobileLink.serializer(), mutate("POST", "/auth/mobile/link", jsonBody("{}")))
+
+    suspend fun completeMobileAccess(id: String, code: String, state: String): MobileLinkStatus {
+        val body = buildJsonObject {
+            put("id", id)
+            put("code", code)
+            put("state", state)
+        }
+        return json.decodeFromString(MobileLinkStatus.serializer(), mutate("POST", "/auth/mobile/link/callback", jsonBody(body.toString())))
+    }
 
     suspend fun mobileLinkStatus(id: String): String =
         getJson(API_BASE + "/auth/mobile/link/status?id=" + enc(id), MobileLinkStatus.serializer(), fresh = true).status
@@ -887,22 +988,110 @@ object Api {
         return if (slash >= 0) afterScheme.substring(slash) else "/"
     }
 
-    private suspend fun <T> getReadyJson(url: String, strategy: DeserializationStrategy<T>, fresh: Boolean = false): T {
-        if (Prefs.offline) return getJson(url, strategy, fresh)
+    private suspend fun <T> getReadyJson(url: String, strategy: DeserializationStrategy<T>, fresh: Boolean = false, requireSnapshot: Boolean = false): T {
+        if (Prefs.offline && !requireSnapshot) return getJson(url, strategy, fresh)
         val sid = sessionId
         return CatalogRead.awaitReady {
-            if (sid != sessionId) throw kotlinx.coroutines.CancellationException("Session changed")
-            getJson(url, strategy, fresh)
+            if (sid != sessionId || requireSnapshot && Prefs.offline) throw kotlinx.coroutines.CancellationException("Library changed")
+            getJson(url, strategy, fresh, requireSnapshot)
         }
     }
 
     suspend fun syncStatus(): AccountSyncStatus =
         getJson("$API_BASE/me/sync", AccountSyncStatus.serializer(), fresh = true)
 
-    private suspend fun <T> getJson(url: String, strategy: DeserializationStrategy<T>, fresh: Boolean = false): T =
+    suspend fun recognize(req: RecognizeRequest): RecognizeResponse {
+        val body = json.encodeToString(RecognizeRequest.serializer(), req)
+        return json.decodeFromString(RecognizeResponse.serializer(), mutate("POST", "/recognize", jsonBody(body)))
+    }
+
+    suspend fun discoverCharts(window: String = "7d", limit: Int = 30): DiscoverChartResponse =
+        getJson("$API_BASE/discover/charts?window=${enc(window)}&limit=$limit", DiscoverChartResponse.serializer(), fresh = true)
+
+    suspend fun requestLyricsAlign(urn: String): LyricsAlignResponse =
+        json.decodeFromString(LyricsAlignResponse.serializer(), mutate("POST", "/lyrics/${enc(urn)}/align", emptyBody))
+
+    suspend fun enabledAuthProviders(): List<String> =
+        getJson("$API_BASE/auth/providers", EnabledProvidersResponse.serializer(), fresh = true).providers
+
+    suspend fun startProviderAuth(provider: String, mode: String): ProviderStartResult {
+        val body = buildJsonObject { put("mode", mode) }.toString()
+        return json.decodeFromString(
+            ProviderStartResult.serializer(),
+            mutate("POST", "/auth/providers/${enc(provider)}/start", jsonBody(body)),
+        )
+    }
+
+    suspend fun providerAuthStatus(id: String): ProviderStatusResult =
+        getJson("$API_BASE/auth/providers/status?id=${enc(id)}", ProviderStatusResult.serializer(), fresh = true)
+
+    suspend fun completeSoundCloudMerge(loginRequestId: String, mode: String): CompleteMergeResult {
+        val body = buildJsonObject {
+            put("loginRequestId", loginRequestId)
+            put("mode", mode)
+        }.toString()
+        return json.decodeFromString(
+            CompleteMergeResult.serializer(),
+            mutate("POST", "/auth/providers/soundcloud/complete-link", jsonBody(body)),
+        )
+    }
+
+    suspend fun meAccount(): NativeAccountInfo =
+        getJson("$API_BASE/me/account", NativeAccountInfo.serializer(), fresh = true)
+
+    suspend fun updateProfile(username: String?, handle: String?): ProfileEditResult {
+        val body = buildJsonObject {
+            if (username != null) put("username", username)
+            if (handle != null) put("handle", handle)
+        }.toString()
+        return json.decodeFromString(
+            ProfileEditResult.serializer(),
+            mutate("PATCH", "/me/profile", jsonBody(body)),
+        )
+    }
+
+    suspend fun uploadProfileAvatar(dataBase64: String): ProfileEditResult {
+        val body = buildJsonObject { put("dataBase64", dataBase64) }.toString()
+        return json.decodeFromString(
+            ProfileEditResult.serializer(),
+            mutate("PUT", "/me/avatar", jsonBody(body)),
+        )
+    }
+
+    suspend fun uploadProfileBanner(dataBase64: String): ProfileEditResult {
+        val body = buildJsonObject { put("dataBase64", dataBase64) }.toString()
+        return json.decodeFromString(
+            ProfileEditResult.serializer(),
+            mutate("PUT", "/me/banner", jsonBody(body)),
+        )
+    }
+
+    suspend fun clearProfileBanner(): ProfileEditResult =
+        json.decodeFromString(ProfileEditResult.serializer(), mutate("DELETE", "/me/banner", null))
+
+    suspend fun unlinkAuthProvider(provider: String) {
+        mutate("DELETE", "/me/account/providers/${enc(provider)}", null)
+    }
+
+    @OptIn(ExperimentalEncodingApi::class)
+    private suspend fun <T> getJson(url: String, strategy: DeserializationStrategy<T>, fresh: Boolean = false, requireSnapshot: Boolean = false): T =
         withContext(IoDispatcher) {
             val sid = sessionId
             val path = pathOf(url)
+            if (!Prefs.offline && Endpoints.relayMode == Endpoints.AUTO) {
+                CoreGateway.get(path, sid, Endpoints.starApiActive, Endpoints.relayNodes)?.let { reply ->
+                    ensureActive()
+                    if (sid != sessionId) throw kotlinx.coroutines.CancellationException("Session changed")
+                    reply.error?.let { throw IOException(it) }
+                    val body = Base64.Default.decode(reply.body).decodeToString()
+                    if (reply.status !in 200..299) {
+                        if (reply.status == 401) SessionState.markExpired()
+                        throw ApiHttpException(reply.status, body.take(2000), reply.header("retry-after")?.toLongOrNull())
+                    }
+                    MobileApiContract.collectionFailure(body, requireSnapshot)?.let { throw it }
+                    return@withContext json.decodeFromString(strategy, body)
+                }
+            }
             val hosts = Endpoints.hostsFor(path)
             val firstMain = hosts.firstOrNull { !Endpoints.isStarApi(it) }
             var lastError: Exception? = null
@@ -924,9 +1113,9 @@ object Api {
                             }
                             throw IOException("API host ${res.code}")
                         }
-                        MobileApiContract.collectionFailure(body)?.let { throw it }
+                        MobileApiContract.collectionFailure(body, requireSnapshot)?.let { throw it }
                         if (!isStar && base != firstMain) {
-                            Endpoints.commitApi(Endpoints.apiHosts.indexOf(base))
+                            Endpoints.relayNodeOf(base)?.let(Endpoints::useHealthyRelay) ?: Endpoints.commitApi(Endpoints.apiHosts.indexOf(base))
                         }
                         json.decodeFromString(strategy, body)
                     }

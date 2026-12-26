@@ -54,6 +54,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -68,12 +69,18 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import sh.calvin.reorderable.ReorderableItem
+import sh.calvin.reorderable.rememberReorderableLazyListState
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
 @Composable
 fun PlayerGlass(controller: QueuePlayer, onClose: () -> Unit) {
+    if (Prefs.keepPlayerAwake) KeepPlayerAwake()
     val p = LocalGlass.current
     val fx = LocalFx.current
     val nav = LocalNav.current
@@ -96,8 +103,20 @@ fun PlayerGlass(controller: QueuePlayer, onClose: () -> Unit) {
     var showMenu by remember { mutableStateOf(false) }
     var showQueue by remember { mutableStateOf(false) }
     var picking by remember { mutableStateOf<Track?>(null) }
+    var artistChoices by remember(urn) { mutableStateOf<List<TrackArtistLink>?>(null) }
     val dragY = remember { Animatable(0f) }
     val preview = rememberQueuePreview(controller)
+    val queueCount = controller.itemCount
+    val queueCurrent = preview.currentIndex
+    val upcomingQueueArt = remember(queueCurrent, queueCount, NowPlaying.urn, NowPlaying.queueRevision) {
+        if (queueCount <= 0 || queueCurrent !in 0 until queueCount) emptyList()
+        else {
+            val from = (queueCurrent - 1).coerceAtLeast(0)
+            val to = (queueCurrent + QUEUE_ART_PRELOAD_STEPS).coerceAtMost(queueCount - 1)
+            (from..to).map { idx -> controller.trackAt(idx)?.artModel("t250x250") }
+        }
+    }
+    PreloadQueueArtwork(upcomingQueueArt, 40.dp)
     val swipe = rememberTrackSwipeFade(preview)
     val heart = remember(urn) { Animatable(0f) }
 
@@ -140,24 +159,37 @@ fun PlayerGlass(controller: QueuePlayer, onClose: () -> Unit) {
             .clipToBounds()
             .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) {},
     ) {
+        val showPlayerBg = Prefs.playerBackgroundImage
+        val playerArtTint = p.dark && p.bgColors == null && (!showPlayerBg || Prefs.backgroundImage == null)
         if (backgroundClip) {
             TrackCoverPager(swipe, preview, Modifier.fillMaxSize(), currentTrack()) { md ->
-                ImmersiveBackdrop(md.artModel())
+                ImmersiveBackdrop(md.visibleArtModel())
             }
             ImmersiveVeil()
         } else if (immersive) {
             TrackCoverPager(swipe, preview, Modifier.fillMaxSize(), currentTrack(), zoom = 108, playVideo = false) { md ->
-                ImmersiveBackdrop(md.artModel())
+                ImmersiveBackdrop(md.visibleArtModel())
             }
             ImmersiveVeil()
-        } else ArtBackdrop(art, artColor)
-        Box(
-            Modifier.fillMaxSize().drawBehind {
-                drawCircle(
-                    Brush.radialGradient(listOf(glow.copy(alpha = if (p.dark) 0.32f else 0.18f), Color.Transparent), center = Offset(size.width * 0.5f, size.height * 0.3f), radius = size.width * 0.9f),
-                    radius = size.width * 0.9f,
-                    center = Offset(size.width * 0.5f, size.height * 0.3f),
+        } else ArtBackdrop(
+            glow = artColor,
+            showBackgroundImage = showPlayerBg,
+            backgroundBlurRadiusOverride = Prefs.effectivePlayerBgBlurRadius,
+            backgroundDimOverride = Prefs.effectivePlayerBgDim,
+            active = !showLyrics,
+        )
+        if (backgroundClip || immersive || playerArtTint) Box(
+            Modifier.fillMaxSize().drawWithCache {
+                val center = Offset(size.width * 0.5f, size.height * 0.3f)
+                val radius = size.width * 0.9f
+                val brush = Brush.radialGradient(
+                    listOf(glow.copy(alpha = if (p.dark) 0.32f else 0.18f), Color.Transparent),
+                    center = center,
+                    radius = radius,
                 )
+                onDrawBehind {
+                    drawCircle(brush, radius = radius, center = center)
+                }
             },
         )
 
@@ -196,10 +228,21 @@ fun PlayerGlass(controller: QueuePlayer, onClose: () -> Unit) {
         ) {
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconOrb(Res.drawable.ic_chevron_down, stringResource(Res.string.cd_close), modifier = Modifier.artworkHalo(immersive, p.text), size = 48.dp, onClick = onClose)
-                Column(Modifier.weight(1f).padding(horizontal = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .padding(horizontal = 8.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable { showQueue = true }
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
                     Eyebrow(stringResource(Res.string.now_playing), color = p.text3)
                     Spacer(Modifier.height(3.dp))
-                    Text(sourceLabel(controller), style = GlassType.small.copy(fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp).overArtwork(immersive, p.text), color = p.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(sourceLabel(controller), style = GlassType.small.copy(fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp).overArtwork(immersive, p.text), color = p.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Icon(painterResource(Res.drawable.ic_chevron_down), null, tint = p.text2, modifier = Modifier.size(13.dp))
+                    }
                 }
                 IconOrb(Res.drawable.ic_more_vert, stringResource(Res.string.cd_more), modifier = Modifier.artworkHalo(immersive, p.text), size = 48.dp, onClick = { showMenu = true })
             }
@@ -210,7 +253,7 @@ fun PlayerGlass(controller: QueuePlayer, onClose: () -> Unit) {
                 Box(
                     Modifier
                         .then(if (immersive) Modifier.fillMaxWidth().height(artSide) else Modifier.size(artSide))
-                        .then(if (immersive || !showCover) Modifier else Modifier.shadow(40.dp, RoundedCornerShape(30.dp), clip = false, ambientColor = glow, spotColor = glow))
+                        .then(if (immersive || !showCover || !fx.glow) Modifier else Modifier.shadow(40.dp, RoundedCornerShape(30.dp), clip = false, ambientColor = glow, spotColor = glow))
                         .pointerInput(urn, preview) {
                             val threshold = with(density) { 90.dp.toPx() }
                             detectHorizontalDragGestures(
@@ -237,7 +280,7 @@ fun PlayerGlass(controller: QueuePlayer, onClose: () -> Unit) {
                 ) {
                     if (!immersive && showCover) {
                         TrackCoverPager(swipe, preview, Modifier.matchParentSize().graphicsLayer { alpha = if (backgroundClip) Prefs.coverOpacity / 100f else 1f }, currentTrack(), corner = 30.dp, tilt = true, playVideo = !backgroundClip) { md ->
-                            Artwork(md.artModel(), Modifier.size(artSide), corner = 30.dp)
+                            Artwork(md.visibleArtModel(), Modifier.size(artSide), corner = 30.dp)
                         }
                     }
 
@@ -283,6 +326,7 @@ fun PlayerGlass(controller: QueuePlayer, onClose: () -> Unit) {
                                 onClose()
                                 target.open()
                             },
+                            onPickMultiple = { artistChoices = it },
                         )
                     } else {
                         Text(
@@ -396,12 +440,29 @@ fun PlayerGlass(controller: QueuePlayer, onClose: () -> Unit) {
                         shareText(context, url)
                     }
                 }
-                NowPlaying.artistUrn?.let { a ->
-                    if (!Prefs.offline) {
-                        SheetAction(Res.drawable.ic_user, stringResource(Res.string.to_artist)) {
-                            showMenu = false
-                            onClose()
-                            nav.push(Screen.ArtistS(a))
+                if (!Prefs.offline) {
+                    val menuArtists = t.artistLinks().navigable()
+                    when {
+                        menuArtists.size > 1 -> {
+                            SheetAction(Res.drawable.ic_user, stringResource(Res.string.search_artists)) {
+                                showMenu = false
+                                artistChoices = menuArtists
+                            }
+                        }
+                        menuArtists.size == 1 -> {
+                            val target = menuArtists.first().destination
+                            SheetAction(Res.drawable.ic_user, stringResource(Res.string.to_artist)) {
+                                showMenu = false
+                                onClose()
+                                target?.open()
+                            }
+                        }
+                        else -> NowPlaying.artistUrn?.let { a ->
+                            SheetAction(Res.drawable.ic_user, stringResource(Res.string.to_artist)) {
+                                showMenu = false
+                                onClose()
+                                nav.push(Screen.ArtistS(a))
+                            }
                         }
                     }
                 }
@@ -416,6 +477,21 @@ fun PlayerGlass(controller: QueuePlayer, onClose: () -> Unit) {
     }
     if (showQueue) QueueSheet(controller, onDismiss = { showQueue = false })
     picking?.let { t -> PlaylistPickerSheet(t, onDismiss = { picking = null }) }
+    artistChoices?.let { list ->
+        GlassSheet({ artistChoices = null }, stringResource(Res.string.search_artists), Res.drawable.ic_user) {
+            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 360.dp)) {
+                items(list.size) { index ->
+                    val item = list[index]
+                    val dest = item.destination ?: return@items
+                    ArtistRowGlass(item.name, item.avatarUrl, stringResource(Res.string.artist_label)) {
+                        artistChoices = null
+                        onClose()
+                        dest.open()
+                    }
+                }
+            }
+        }
+    }
     if (showLyrics && urn != null) {
         GlassLyricsSheet(urn = urn, controller = controller, onClose = { showLyrics = false })
     }
@@ -478,7 +554,7 @@ private fun qualityText(urn: String?, saved: Boolean, offlineQuality: String?): 
         val kbps = parts.getOrNull(1)?.removeSuffix("k")?.toIntOrNull()
         return if (kbps != null) "$tier · $kbps kbps" else tier
     }
-    return if (StreamInfo.wasHq(urn)) "HQ" else "SQ"
+    return StreamInfo.badge(urn)
 }
 
 @Composable
@@ -515,7 +591,7 @@ private fun Transport(controller: QueuePlayer, immersive: Boolean) {
             if (wave) showToast(context, text(Res.string.shuffle_wave_off)) else controller.shuffle = !shuffle
         }
         PlainButton(immersive, Res.drawable.ic_prev, stringResource(Res.string.cd_prev), size = 34.dp, tint = p.text) { controller.previous() }
-        PlayOrb(NowPlaying.isPlaying, 80.dp, enabled = !Together.isGuest) { if (controller.isPlaying) controller.pause() else controller.play() }
+        PlayOrb(NowPlaying.isPlaying, 80.dp, enabled = !Together.isGuest) { if (controller.isPlaying || controller.playWhenReady) controller.pause() else controller.play() }
         PlainButton(immersive, Res.drawable.ic_next, stringResource(Res.string.cd_next), size = 34.dp, tint = p.text) { controller.next() }
         Box(contentAlignment = Alignment.Center) {
             PlainButton(immersive, 
@@ -619,54 +695,113 @@ private fun androidx.compose.foundation.layout.RowScope.DockAction(
     }
 }
 
+private data class QueueRowEntry(val uid: String, val index: Int, val track: Track)
+
 @Composable
 private fun QueueSheet(controller: QueuePlayer, onDismiss: () -> Unit) {
     val p = LocalGlass.current
+    val haptic = LocalHapticFeedback.current
+    val guest = Together.isGuest
+    var isDragging by remember { mutableStateOf(false) }
+    var rev by remember { mutableIntStateOf(0) }
     val count = controller.itemCount
     val current = controller.currentIndex
-    val items = remember(count, current, NowPlaying.urn) {
-        (0 until count).mapNotNull { i -> controller.trackAt(i)?.let { i to it } }
+    val seen = remember { mutableMapOf<String, Int>() }
+    val items = remember(count, current, NowPlaying.urn, NowPlaying.queueRevision, rev) {
+        val counts = mutableMapOf<String, Int>()
+        (0 until count).mapNotNull { i ->
+            val t = controller.trackAt(i) ?: return@mapNotNull null
+            val occ = counts[t.urn] ?: 0
+            counts[t.urn] = occ + 1
+            val uid = "${t.urn}#$occ"
+            seen[uid] = i
+            QueueRowEntry(uid, i, t)
+        }
+    }
+    var list by remember { mutableStateOf(items) }
+    LaunchedEffect(items, isDragging) {
+        if (!isDragging) list = items
     }
     val state = rememberLazyListState(initialFirstVisibleItemIndex = current.coerceAtLeast(0))
+    val reorder = rememberReorderableLazyListState(state) { from, to ->
+        val fromIdx = from.index
+        val toIdx = to.index
+        if (fromIdx in list.indices && toIdx in list.indices && fromIdx != toIdx) {
+            list = list.toMutableList().apply { add(toIdx, removeAt(fromIdx)) }
+            controller.move(fromIdx, toIdx)
+            rev++
+        }
+    }
+    PreloadQueueScrollArtwork(state, list.size, 40.dp) { idx ->
+        list.getOrNull(idx)?.track?.artModel("t250x250")
+    }
     GlassSheet(onDismiss, stringResource(Res.string.queue)) {
-        if (items.isEmpty()) {
+        if (list.isEmpty()) {
             EmptyState(Res.drawable.ic_music, stringResource(Res.string.queue_empty))
         } else {
             LazyColumn(Modifier.fillMaxWidth().heightIn(max = 480.dp), state = state) {
-                itemsIndexed(items, key = { _, it -> "q:" + it.first + ":" + it.second.urn }) { _, (i, item) ->
-                    val isCurrent = i == current
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .then(if (isCurrent) Modifier.background(p.glow) else Modifier)
-                            .clickable {
-                                controller.seekTo(i, 0)
-                                controller.play()
-                            }
-                            .padding(horizontal = 8.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(Modifier.size(40.dp)) {
-                            Artwork(item.artModel("t250x250"), Modifier.size(40.dp), corner = 10.dp)
-                            if (isCurrent) {
-                                Box(Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(Color.Black.copy(alpha = 0.4f)), contentAlignment = Alignment.Center) {
-                                    EqBars(NowPlaying.isPlaying, Color.White, Modifier.width(16.dp).height(14.dp))
+                itemsIndexed(list, key = { _, it -> it.uid }) { idx, entry ->
+                    val item = entry.track
+                    val isCurrent = idx == controller.currentIndex
+                    ReorderableItem(reorder, key = entry.uid) { dragging ->
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 10.dp, vertical = 2.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .then(
+                                    when {
+                                        dragging -> Modifier.background(p.fillTop).shadow(8.dp, RoundedCornerShape(14.dp))
+                                        isCurrent -> Modifier.background(p.glow)
+                                        else -> Modifier
+                                    },
+                                )
+                                .clickable(enabled = !guest) {
+                                    controller.seekTo(idx, 0)
+                                    controller.play()
                                 }
-                            }
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(item.displayTitle, style = GlassType.rowTitle.copy(fontSize = 14.sp), color = if (isCurrent) p.accent else p.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(item.displayArtist, style = GlassType.small, color = p.text2, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                        if (!isCurrent) {
+                                .padding(end = 8.dp, top = 6.dp, bottom = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
                             Box(
-                                Modifier.size(40.dp).clip(CircleShape).clickable { controller.removeAt(i) },
+                                Modifier
+                                    .width(36.dp)
+                                    .height(44.dp)
+                                    .then(
+                                        if (!guest) {
+                                            Modifier.draggableHandle(
+                                                onDragStarted = {
+                                                    isDragging = true
+                                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                },
+                                                onDragStopped = { isDragging = false },
+                                            )
+                                        } else Modifier,
+                                    ),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Icon(painterResource(Res.drawable.ic_clear), stringResource(Res.string.queue_remove), tint = p.text3, modifier = Modifier.size(16.dp))
+                                Icon(painterResource(Res.drawable.ic_drag), stringResource(Res.string.reorder_handle), tint = p.text3, modifier = Modifier.size(18.dp))
+                            }
+                            Box(Modifier.size(40.dp)) {
+                                Artwork(item.visibleArtModel("t250x250"), Modifier.size(40.dp), corner = 10.dp)
+                                if (isCurrent) {
+                                    Box(Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(Color.Black.copy(alpha = 0.4f)), contentAlignment = Alignment.Center) {
+                                        EqBars(NowPlaying.isPlaying, Color.White, Modifier.width(16.dp).height(14.dp))
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(item.displayTitle, style = GlassType.rowTitle.copy(fontSize = 14.sp), color = if (isCurrent) p.accent else p.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(item.displayArtist, style = GlassType.small, color = p.text2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            if (!isCurrent && !guest) {
+                                Box(
+                                    Modifier.size(38.dp).clip(CircleShape).clickable { controller.removeAt(idx); rev++ },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(painterResource(Res.drawable.ic_clear), stringResource(Res.string.queue_remove), tint = p.text3, modifier = Modifier.size(16.dp))
+                                }
                             }
                         }
                     }

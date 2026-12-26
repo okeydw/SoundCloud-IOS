@@ -2,7 +2,7 @@
 <a href="../../README.md"><img src="https://img.shields.io/badge/RU-777777?style=flat-square" alt="Русский"/></a>
 <a href="README.en.md"><img src="https://img.shields.io/badge/EN-777777?style=flat-square" alt="English"/></a>
 <a href="README.be.md"><img src="https://img.shields.io/badge/BE-777777?style=flat-square" alt="Беларуская"/></a>
-<a href="README.zh.md"><img src="https://img.shields.io/badge/ZH-0048FF?style=flat-square" alt="中文"/></a>
+<a href="README.zh.md"><img src="https://img.shields.io/badge/ZH-FF5500?style=flat-square" alt="中文"/></a>
 <a href="README.de.md"><img src="https://img.shields.io/badge/DE-777777?style=flat-square" alt="Deutsch"/></a>
 <a href="README.fr.md"><img src="https://img.shields.io/badge/FR-777777?style=flat-square" alt="Français"/></a>
 <a href="README.es.md"><img src="https://img.shields.io/badge/ES-777777?style=flat-square" alt="Español"/></a>
@@ -26,23 +26,61 @@
 
 <p align="center">
 <a href="https://github.com/okeydw/SoundCloud-iOS/releases/latest">
-<img src="https://img.shields.io/github/v/release/okeydw/SoundCloud-iOS?style=for-the-badge&logo=github&color=0048FF&label=VERSION" alt="Version"/>
+<img src="https://img.shields.io/github/v/release/okeydw/SoundCloud-iOS?style=for-the-badge&logo=github&color=FF5500&label=VERSION" alt="Version"/>
 </a>
 
 <a href="https://github.com/okeydw/SoundCloud-iOS/releases">
-<img src="https://img.shields.io/github/downloads/okeydw/SoundCloud-iOS/total?style=for-the-badge&logo=github&color=0048FF&label=Downloads" alt="Downloads"/>
+<img src="https://img.shields.io/github/downloads/okeydw/SoundCloud-iOS/total?style=for-the-badge&logo=github&color=FF5500&label=Downloads" alt="Downloads"/>
 </a>
 
 <a href="../../LICENSE">
-<img src="https://img.shields.io/badge/License-MIT-0048FF?style=for-the-badge" alt="License"/>
+<img src="https://img.shields.io/badge/License-MIT-FF5500?style=for-the-badge" alt="License"/>
 </a>
 </p>
 
 <p align="center">
 <a href="https://github.com/okeydw/SoundCloud-iOS/releases/latest">
-<img src="https://img.shields.io/badge/下载_IPA-0048FF?style=for-the-badge&logo=apple&logoColor=white" alt="Download IPA"/>
+<img src="https://img.shields.io/badge/下载_IPA-FF5500?style=for-the-badge&logo=apple&logoColor=white" alt="Download IPA"/>
 </a>
 </p>
+
+![SoundCloud iOS · iPhone / iPad](https://raw.githubusercontent.com/okeydw/SoundCloud-IOS/dd7729bbb935a6129ee670608a90d8f8362b72ef/archive/overview/poster-zh.webp)
+
+## 更多界面
+
+<table>
+<tr>
+<td width="50%"><a href="https://raw.githubusercontent.com/okeydw/SoundCloud-IOS/dd7729bbb935a6129ee670608a90d8f8362b72ef/archive/full/player.png"><img src="https://raw.githubusercontent.com/okeydw/SoundCloud-IOS/dd7729bbb935a6129ee670608a90d8f8362b72ef/archive/overview/player.webp" width="100%" alt="播放器" /></a><br><strong>播放器</strong></td>
+<td width="50%"><a href="https://raw.githubusercontent.com/okeydw/SoundCloud-IOS/dd7729bbb935a6129ee670608a90d8f8362b72ef/archive/full/wave.png"><img src="https://raw.githubusercontent.com/okeydw/SoundCloud-IOS/dd7729bbb935a6129ee670608a90d8f8362b72ef/archive/overview/wave.webp" width="100%" alt="实时电波" /></a><br><strong>实时电波</strong></td>
+</tr>
+<tr>
+<td width="50%"><a href="https://raw.githubusercontent.com/okeydw/SoundCloud-IOS/dd7729bbb935a6129ee670608a90d8f8362b72ef/archive/full/search.png"><img src="https://raw.githubusercontent.com/okeydw/SoundCloud-IOS/dd7729bbb935a6129ee670608a90d8f8362b72ef/archive/overview/discovery.webp" width="100%" alt="浏览与搜索" /></a><br><strong>浏览与搜索</strong></td>
+<td width="50%"><a href="https://raw.githubusercontent.com/okeydw/SoundCloud-IOS/dd7729bbb935a6129ee670608a90d8f8362b72ef/archive/full/playlists.png"><img src="https://raw.githubusercontent.com/okeydw/SoundCloud-IOS/dd7729bbb935a6129ee670608a90d8f8362b72ef/archive/overview/library.webp" width="100%" alt="歌单和迷你播放器" /></a><br><strong>歌单和迷你播放器</strong></td>
+</tr>
+<tr>
+<td width="50%"><a href="https://raw.githubusercontent.com/okeydw/SoundCloud-IOS/dd7729bbb935a6129ee670608a90d8f8362b72ef/archive/full/settings.png"><img src="https://raw.githubusercontent.com/okeydw/SoundCloud-IOS/dd7729bbb935a6129ee670608a90d8f8362b72ef/archive/overview/settings.webp" width="100%" alt="外观" /></a><br><strong>外观</strong></td>
+<td width="50%"><a href="https://raw.githubusercontent.com/okeydw/SoundCloud-IOS/dd7729bbb935a6129ee670608a90d8f8362b72ef/archive/full/equalizer.png"><img src="https://raw.githubusercontent.com/okeydw/SoundCloud-IOS/dd7729bbb935a6129ee670608a90d8f8362b72ef/archive/overview/equalizer.webp" width="100%" alt="均衡器" /></a><br><strong>均衡器</strong></td>
+</tr>
+</table>
+
+> 背景色、强调色和文字颜色可通过 RGB 调色板修改，还可以添加背景图片和效果。
+
+<details>
+<summary>原始截图</summary>
+
+<p align="center">
+<img src="https://raw.githubusercontent.com/okeydw/SoundCloud-IOS/dd7729bbb935a6129ee670608a90d8f8362b72ef/archive/full/wave.png" width="24%" />
+<img src="https://raw.githubusercontent.com/okeydw/SoundCloud-IOS/dd7729bbb935a6129ee670608a90d8f8362b72ef/archive/full/player.png" width="24%" />
+<img src="https://raw.githubusercontent.com/okeydw/SoundCloud-IOS/dd7729bbb935a6129ee670608a90d8f8362b72ef/archive/full/search.png" width="24%" />
+<img src="https://raw.githubusercontent.com/okeydw/SoundCloud-IOS/dd7729bbb935a6129ee670608a90d8f8362b72ef/archive/full/suggestions.png" width="24%" />
+</p>
+<p align="center">
+<img src="https://raw.githubusercontent.com/okeydw/SoundCloud-IOS/dd7729bbb935a6129ee670608a90d8f8362b72ef/archive/full/library.png" width="24%" />
+<img src="https://raw.githubusercontent.com/okeydw/SoundCloud-IOS/dd7729bbb935a6129ee670608a90d8f8362b72ef/archive/full/playlists.png" width="24%" />
+<img src="https://raw.githubusercontent.com/okeydw/SoundCloud-IOS/dd7729bbb935a6129ee670608a90d8f8362b72ef/archive/full/settings.png" width="24%" />
+</p>
+
+</details>
 
 ---
 
@@ -78,24 +116,6 @@
 1. **桌面版二维码（推荐）。** 在 [SoundCloud-Desktop](https://github.com/zxcloli666/SoundCloud-Desktop) 中打开 设置 -> 账号 -> 将会话转移到其他设备，然后扫描二维码。
 2. **手机二维码。** 在登录界面点击"显示登录二维码"，在已登录的设备上扫描。
 3. **通过浏览器。** "通过浏览器登录"按钮会打开普通的 SoundCloud 登录页。之后如果在别处登录，此会话可能会失效。
-
----
-
-## 截图
-
-> 背景色、强调色和文字颜色可通过 RGB 调色板修改，还可以添加背景图片和效果。
-
-<p align="center">
-<img src="../screenshots/full/wave.png" width="24%" />
-<img src="../screenshots/full/player.png" width="24%" />
-<img src="../screenshots/full/search.png" width="24%" />
-<img src="../screenshots/full/suggestions.png" width="24%" />
-</p>
-<p align="center">
-<img src="../screenshots/full/library.png" width="24%" />
-<img src="../screenshots/full/playlists.png" width="24%" />
-<img src="../screenshots/full/settings.png" width="24%" />
-</p>
 
 ---
 
@@ -146,7 +166,7 @@
 
 **兼容性：** iOS 15.0 或更高版本，iPhone 与 iPad。
 
-完整更新记录见 [CHANGELOG.md](../../CHANGELOG.md)。
+完整更新记录见 [CHANGELOG.md](../CHANGELOG.zh.md)。
 
 ---
 
@@ -176,15 +196,22 @@ open SoundCloud.xcodeproj                                         # Kotlin 框�
 
 | 域名 | 用途 |
 |---|---|
-| `api.scnative.space`, `api-star.scnative.space` | API |
-| `stream.scnative.space`, `stream-star.scnative.space` | 音频 |
-| `storage.scnative.space`, `storage-star.scnative.space`, `s3.scnative.space` | 曲目存储 |
-| `images.scnative.space` | 封面 |
-| `pay.scnative.space` | STAR 支付 |
-| `health.scnative.space` | 连接检测 |
-| `call-*.scnative.space` | "用户网络" |
-| `*.relay.scnative.space` | 备用线路 |
+| `api.scnative.dev`, `api-star.scnative.dev` | API |
+| `auth.scnative.dev` | 身份验证和扩展访问 |
+| `stream.scnative.dev`, `stream-star.scnative.dev` | 音频 |
+| `storage.scnative.dev`, `storage-star.scnative.dev` | 曲目存储 |
+| `images.scnative.dev` | 封面 |
+| `pay.scnative.dev` | STAR 支付 |
+| `health.scnative.dev` | 连接检测 |
+| `call-1.scnative.dev`, `call-2.scnative.dev` | "用户网络" |
+| `*.r1.relay.scnative.dev` … `*.r4.relay.scnative.dev`, `p1.pro.scnative.dev`, `p2.pro.scnative.dev` | 备用线路 |
 | `soundcloud.com`, `api-v2.soundcloud.com`, `*.sndcdn.com` | 直接从 SoundCloud 下载曲目 |
+
+**Rust 软件包**
+
+`sc-api` 发送 API 请求，`sc-net` 选择中继节点，`sc-store` 在设备上分页保存喜欢的曲目和播放历史。
+
+构建时，Cargo 从 [SoundCloud Core](https://github.com/zxcloli666/SoundCloud-Core/tree/0e51d4fa6d555e70d5497a84f054d437f0be0984) 获取源代码，从 `index.crates.io` 读取依赖索引，并从 `static.crates.io` 下载软件包。
 
 二维码登录协议：桌面版仓库中的 [qr-link-protocol.md](https://github.com/zxcloli666/SoundCloud-Desktop/blob/main/docs/qr-link-protocol.md)。
 
@@ -209,7 +236,7 @@ _SoundCloud 是 SoundCloud Ltd. 的商标。本应用与 SoundCloud 无关。_
 
 <p align="center">
 <a href="https://github.com/okeydw/SoundCloud-iOS/releases/latest">
-<img src="https://img.shields.io/badge/下载_SoundCloud_iOS-0048FF?style=for-the-badge&logo=apple&logoColor=white" alt="下载 SoundCloud iOS"/>
+<img src="https://img.shields.io/badge/下载_SoundCloud_iOS-FF5500?style=for-the-badge&logo=apple&logoColor=white" alt="下载 SoundCloud iOS"/>
 </a>
 </p>
 

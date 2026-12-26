@@ -9,12 +9,18 @@ import kotlinx.io.IOException
 import platform.Foundation.*
 import platform.darwin.NSObject
 import platform.darwin.DISPATCH_TIME_FOREVER
+import platform.darwin.DISPATCH_TIME_NOW
 import platform.darwin.dispatch_semaphore_create
 import platform.darwin.dispatch_semaphore_signal
 import platform.darwin.dispatch_semaphore_wait
+import platform.darwin.dispatch_time
 import platform.posix.memcpy
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+
+internal object StreamPrefetch : kotlin.coroutines.AbstractCoroutineContextElement(Key) {
+    object Key : kotlin.coroutines.CoroutineContext.Key<StreamPrefetch>
+}
 
 class DarwinHttpEngine : HttpEngine {
     private val sessions = HashMap<HttpProfile, NSURLSession>()
@@ -33,6 +39,8 @@ class DarwinHttpEngine : HttpEngine {
         HttpProfile.GATEWAY -> Limits(10.0, 20.0, noCache = true)
         HttpProfile.VOLUME -> Limits(6.0, 20.0, noCache = true)
         HttpProfile.QUICK -> Limits(4.0, 5.0, noCache = true)
+        HttpProfile.HEALTH -> Limits(3.5, 4.0, noCache = true)
+        HttpProfile.IMAGE -> Limits(5.0, 12.0, noCache = true)
         HttpProfile.ANON -> Limits(8.0, 12.0, noCache = true)
         HttpProfile.ANON_HOME -> Limits(20.0, 30.0, noCache = true)
     }
@@ -52,13 +60,27 @@ class DarwinHttpEngine : HttpEngine {
     private fun sessionFor(p: HttpProfile): NSURLSession =
         sessions.getOrPut(p) {
             val l = limits(p)
-            val config = if (p == HttpProfile.GATEWAY) NSURLSessionConfiguration.ephemeralSessionConfiguration else NSURLSessionConfiguration.defaultSessionConfiguration
+            val config = if (p == HttpProfile.GATEWAY || p == HttpProfile.HEALTH) NSURLSessionConfiguration.ephemeralSessionConfiguration else NSURLSessionConfiguration.defaultSessionConfiguration
             config.timeoutIntervalForRequest = l.request
             config.timeoutIntervalForResource = l.resource
-            config.HTTPMaximumConnectionsPerHost = 8
+            config.HTTPMaximumConnectionsPerHost = if (p == HttpProfile.HEALTH || p == HttpProfile.IMAGE) 16 else 8
             if (l.noCache) config.URLCache = null
             NSURLSession.sessionWithConfiguration(config, delegate = redirectGuard, delegateQueue = null)
         }
+
+    fun onNetworkChanged() {
+        val invalidated = ArrayList<NSURLSession>(3)
+        sessionLock.lock()
+        try {
+            sessions.remove(HttpProfile.HEALTH)?.let(invalidated::add)
+            sessions.remove(HttpProfile.QUICK)?.let(invalidated::add)
+            sessions.remove(HttpProfile.GATEWAY)?.let(invalidated::add)
+            sessions.remove(HttpProfile.IMAGE)?.let(invalidated::add)
+        } finally {
+            sessionLock.unlock()
+        }
+        invalidated.forEach { it.finishTasksAndInvalidate() }
+    }
 
     private fun request(r: HttpRequest): NSMutableURLRequest {
         val url = NSURL.URLWithString(r.url) ?: throw IOException("bad url")
@@ -77,23 +99,44 @@ class DarwinHttpEngine : HttpEngine {
     override suspend fun execute(req: HttpRequest): HttpResponse {
         val ns = request(req)
         val session = session(req.profile)
-        return suspendCancellableCoroutine { cont ->
-            val task = session.dataTaskWithRequest(ns) { data: NSData?, response: NSURLResponse?, error: NSError? ->
-                if (error != null) {
-                    if (cont.isActive) cont.resumeWithException(error.toIo())
-                } else {
-                    val http = response as? NSHTTPURLResponse
-                    val out = HttpResponse(
-                        code = http?.statusCode?.toInt() ?: 0,
-                        headers = http.headerMap(),
-                        body = if (req.discardBody) ByteArray(0) else data?.toByteArray() ?: ByteArray(0),
-                        finalUrl = response?.URL?.absoluteString ?: req.url,
-                    )
-                    if (cont.isActive) cont.resume(out)
+        val context = kotlin.coroutines.coroutineContext
+        val transfer = context[AudioTransfer]
+        if (req.profile == HttpProfile.SLOW && (context[PlaybackTransfer] != null || context[StreamPrefetch.Key] != null)) {
+            ns.setTimeoutInterval(8.0)
+        }
+        var counter: (() -> Long)? = null
+        var received = false
+        try {
+            val result = suspendCancellableCoroutine<HttpResponse> { cont ->
+                val task = session.dataTaskWithRequest(ns) { data: NSData?, response: NSURLResponse?, error: NSError? ->
+                    if (error != null) {
+                        if (cont.isActive) cont.resumeWithException(error.toIo())
+                    } else {
+                        val http = response as? NSHTTPURLResponse
+                        val out = HttpResponse(
+                            code = http?.statusCode?.toInt() ?: 0,
+                            headers = http.headerMap(),
+                            body = if (req.discardBody) ByteArray(0) else data?.toByteArray() ?: ByteArray(0),
+                            finalUrl = response?.URL?.absoluteString ?: req.url,
+                        )
+                        if (cont.isActive) cont.resume(out)
+                    }
                 }
+                if (transfer != null) {
+                    task.priority = 0.25f
+                    val read = { task.countOfBytesReceived }
+                    counter = read
+                    transfer.register(read)
+                } else if (context[PlaybackTransfer] != null) {
+                    task.priority = 1.0f
+                }
+                cont.invokeOnCancellation { task.cancel() }
+                task.resume()
             }
-            cont.invokeOnCancellation { task.cancel() }
-            task.resume()
+            received = result.isSuccessful && result.body.isNotEmpty()
+            return result
+        } finally {
+            counter?.let { transfer?.finish(it, received) }
         }
     }
 
@@ -117,7 +160,17 @@ class DarwinHttpEngine : HttpEngine {
             dispatch_semaphore_signal(sem)
         }
         task.resume()
-        dispatch_semaphore_wait(sem, DISPATCH_TIME_FOREVER)
+        val cancelCheck = req.cancelCheck
+        if (cancelCheck == null) {
+            dispatch_semaphore_wait(sem, DISPATCH_TIME_FOREVER)
+        } else {
+            while (dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, 100_000_000L)) != 0L) {
+                if (cancelCheck()) {
+                    task.cancel()
+                    throw IOException("cancelled")
+                }
+            }
+        }
         failure?.let { throw it }
         val res = result ?: throw IOException("no response")
         var pos = 0
@@ -135,6 +188,8 @@ class DarwinHttpEngine : HttpEngine {
     }
 }
 
+private val proRelayHosts = ProRelay.nodes.mapTo(HashSet()) { "$it.pro.scnative.dev" }
+
 private class RedirectGuard : NSObject(), NSURLSessionTaskDelegateProtocol {
     override fun URLSession(
         session: NSURLSession,
@@ -143,13 +198,33 @@ private class RedirectGuard : NSObject(), NSURLSessionTaskDelegateProtocol {
         newRequest: NSURLRequest,
         completionHandler: (NSURLRequest?) -> Unit,
     ) {
-        if (task.originalRequest?.URL?.host in ProRelay.nodes.map { "$it.pro.scnative.dev" }) {
+        if (task.originalRequest?.valueForHTTPHeaderField(PROBE_HEADER) != null) {
+            completionHandler(null)
+            return
+        }
+        if (task.originalRequest?.URL?.host in proRelayHosts) {
             completionHandler(null)
             return
         }
         val target = newRequest.URL?.absoluteString.orEmpty()
         if (Endpoints.trustedUrl(target)) {
-            completionHandler(newRequest)
+            val source = willPerformHTTPRedirection.URL?.absoluteString ?: task.originalRequest?.URL?.absoluteString.orEmpty()
+            val routed = StreamRedirect.route(source, target)
+            if (routed == target) {
+                completionHandler(newRequest)
+                return
+            }
+            val url = routed?.let { NSURL.URLWithString(it) }
+            val redirected = newRequest.mutableCopy() as? NSMutableURLRequest
+            if (url == null || redirected == null) {
+                completionHandler(null)
+                return
+            }
+            redirected.setURL(url)
+            redirected.setValue(null, forHTTPHeaderField = "x-session-id")
+            redirected.setValue(null, forHTTPHeaderField = "Authorization")
+            redirected.setValue(null, forHTTPHeaderField = "Cookie")
+            completionHandler(redirected)
             return
         }
         val clean = newRequest.mutableCopy() as? NSMutableURLRequest
@@ -158,6 +233,8 @@ private class RedirectGuard : NSObject(), NSURLSessionTaskDelegateProtocol {
             return
         }
         clean.setValue(null, forHTTPHeaderField = "x-session-id")
+        clean.setValue(null, forHTTPHeaderField = "Authorization")
+        clean.setValue(null, forHTTPHeaderField = "Cookie")
         val parts = newRequest.URL?.let { NSURLComponents.componentsWithURL(it, resolvingAgainstBaseURL = false) }
         val items = parts?.queryItems?.filterIsInstance<NSURLQueryItem>()
         if (parts != null && items != null && items.any { it.name == "session_id" }) {
@@ -171,13 +248,24 @@ private class RedirectGuard : NSObject(), NSURLSessionTaskDelegateProtocol {
 
 private val unreachableCodes = setOf(-1003L, -1004L, -1006L, -1009L, -1200L)
 
-private fun NSError.toIo(): IOException =
-    if (code in unreachableCodes) UnreachableException(localizedDescription, when (code) {
+internal class AudioNetworkFailure(val code: Long, val host: String?, phase: Int?) :
+    UnreachableException("URL error $code", phase)
+
+internal class AudioTransferFailure(val code: Long, val host: String?) : IOException("URL error $code")
+
+private fun NSError.toIo(): IOException {
+    if (domain != NSURLErrorDomain) return IOException(localizedDescription)
+    val host = (userInfo[NSURLErrorFailingURLErrorKey] as? NSURL)?.host
+    if (code == -1001L || code == -1005L) return AudioTransferFailure(code, host)
+    if (code !in unreachableCodes) return IOException(localizedDescription)
+    val phase = when (code) {
         -1003L, -1006L -> 0
         -1004L -> 1
         -1200L -> 2
         else -> null
-    }) else IOException(localizedDescription)
+    }
+    return AudioNetworkFailure(code, host, phase)
+}
 
 private fun NSHTTPURLResponse?.headerMap(): Map<String, String> {
     val out = HashMap<String, String>()

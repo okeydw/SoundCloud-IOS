@@ -1,3 +1,27 @@
+## [0.5.0] Year in review
+
+The player and Wave show the quality of the current stream. Playlist covers are compared by image content to avoid duplicates. On iOS 17 or later, you can add the SoundCloud Auto action to a Bluetooth automation in Shortcuts.
+
+[Русский](../CHANGELOG.md) · English · [Беларуская](CHANGELOG.be.md) · [Deutsch](CHANGELOG.de.md) · [Español](CHANGELOG.es.md) · [Français](CHANGELOG.fr.md) · [Türkçe](CHANGELOG.tr.md) · [한국어](CHANGELOG.ko.md) · [中文](CHANGELOG.zh.md)
+
+Open the app in December to see your recap if you’ve logged at least 20 plays this year. To watch it again, open Statistics and tap the card above the date range.
+
+### Library
+
+- Your profile picture stays available offline, even after a restart. The app checks for a new picture when you reconnect.
+- New likes appear at the top. Fixed older likes disappearing after you liked or downloaded a track or restarted the app.
+
+### SoundCloud Core
+
+API requests now use the Rust crates from SoundCloud Core. Fixed automatic switching between relays.
+
+### Downloads and performance
+
+- If a playlist download stalls on one track, the queue moves on and retries it later. The track you choose to play takes priority.
+- The app scans the downloads folder once at startup. In light effects mode or with effects off, the genre row in Search scrolls only when you swipe.
+
+---
+
 ## [0.4.8] **A bit of this, a bit of that, and it's ready**
 [Русский](../CHANGELOG.md)
 

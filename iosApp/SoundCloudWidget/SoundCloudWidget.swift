@@ -59,6 +59,7 @@ enum SharedStore {
         let accent = argb == 0
             ? Color(red: 1, green: 0.33, blue: 0)
             : Color(red: Double((argb >> 16) & 0xFF) / 255, green: Double((argb >> 8) & 0xFF) / 255, blue: Double(argb & 0xFF) / 255)
+        let savedRate = d?.double(forKey: "rate") ?? 0
         return NowPlayingEntry(
             date: Date(),
             title: title,
@@ -70,7 +71,7 @@ enum SharedStore {
             open: d?.string(forKey: "open") ?? NSLocalizedString("widget_open", comment: ""),
             wave: d?.string(forKey: "waveUrn") == d?.string(forKey: "urn") ? (d?.array(forKey: "wave") as? [Double] ?? []) : [],
             position: d?.double(forKey: "position") ?? 0, duration: d?.double(forKey: "duration") ?? 0,
-            rate: d?.double(forKey: "rate") ?? 1, stamp: d?.double(forKey: "stamp") ?? 0
+            rate: savedRate > 0 ? savedRate : 1, stamp: d?.double(forKey: "stamp") ?? 0
         )
     }
 }
@@ -100,7 +101,7 @@ struct Provider: TimelineProvider {
 
     private func side(_ family: WidgetFamily) -> CGFloat {
         switch family {
-        case .systemLarge: return 600
+        case .systemLarge: return 360
         case .systemMedium: return 320
         default: return 200
         }

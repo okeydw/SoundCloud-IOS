@@ -49,7 +49,7 @@ fun ArtistScreen(
     onOpenPlaylist: (Playlist) -> Unit,
     offline: Boolean = false,
 ) {
-    val profile = remember(urn, offline) { ArtistProfileState(urn) }
+    val profile = remember(urn, offline) { if (offline) ArtistProfileState(urn) else ArtistProfileState.cached(urn) }
     var radioBusy by remember(urn) { mutableStateOf(false) }
     var blocking by remember(urn) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -163,7 +163,9 @@ fun ArtistScreen(
         }
 
         if (!offline) ArtistProfileStatus(profile) { scope.launch { profile.load() } }
-        LazyColumn(Modifier.fillMaxSize()) {
+        val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+        PreloadListArtwork(listState, tracks.size, 52.dp) { tracks.getOrNull(it)?.artModel("t120x120") }
+        LazyColumn(Modifier.fillMaxSize(), state = listState) {
             item {
                 Row(
                     Modifier.fillMaxWidth().padding(vertical = 12.dp),

@@ -45,22 +45,48 @@ private object IosToast {
 
 private val player: IosPlayer by lazy { IosPlayer() }
 
+private var runtimeInstalled = false
+
+suspend fun runCarAutomation(): Boolean = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+    IosCore.start()
+    ensureRuntime()
+    IosCar.runAutomation(player)
+}
+
 fun MainViewController(): UIViewController {
     IosCore.start()
     installUi()
     val vc = ComposeUIViewController { IosRoot() }
     IosFiles.root = vc
+    IosGestures.install(vc)
     return vc
+}
+
+private fun ensureRuntime() {
+    if (runtimeInstalled) return
+    runtimeInstalled = true
+    Strings.lookup = { name -> Res.allStringResources[name]?.let { text(it) } ?: name }
+    Toasts.show = { msg ->
+        platform.darwin.dispatch_async(platform.darwin.dispatch_get_main_queue()) {
+            IosToast.text = msg
+            IosToast.serial++
+        }
+    }
+    PresencePublisher.current = {
+        player.currentTrack?.let { t -> PresenceTrack(t.urn, t.displayTitle, t.displayArtist,
+            t.permalink_url, player.isPlaying, player.positionMs, player.durationMs, VideoCovers.displayUrl(t)) }
+    }
+    PlayerHub.player = player
+    Together.attachPlayer(player)
+    Together.notify = { Toasts.show(it) }
+    PlatformHooks.toast = { Toasts.show(it) }
+    IosCar.start(player)
+    IosWidgetBridge.start()
 }
 
 private fun installUi() {
     val caches = NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, true).firstOrNull() as? String
     SingletonImageLoader.setSafe { buildScImageLoader(it, caches?.let { c -> "$c/images" }) }
-    Strings.lookup = { name -> Res.allStringResources[name]?.let { text(it) } ?: name }
-    Toasts.show = { msg ->
-        IosToast.text = msg
-        IosToast.serial++
-    }
     Toasts.share = IosFiles::shareItem
     Haptics.impl = { level ->
         val style = if (level == 0) UIImpactFeedbackStyle.UIImpactFeedbackStyleLight else UIImpactFeedbackStyle.UIImpactFeedbackStyleMedium
@@ -70,15 +96,7 @@ private fun installUi() {
         UIApplication.sharedApplication.setStatusBarStyle(if (dark) UIStatusBarStyleLightContent else UIStatusBarStyleDarkContent, animated = true)
     }
     ThemeFonts.init()
-    PresencePublisher.current = {
-        player.currentTrack?.let { t -> PresenceTrack(t.urn, t.displayTitle, t.displayArtist,
-            t.permalink_url, player.isPlaying, player.positionMs, player.durationMs, Api.artworkUrl(t.artwork_url)) }
-    }
-    PlayerHub.player = player
-    Together.attachPlayer(player)
-    Together.notify = { Toasts.show(it) }
-    IosCar.start(player)
-    IosWidgetBridge.start()
+    ensureRuntime()
 }
 
 @Composable
@@ -118,6 +136,19 @@ object IosLinks {
     fun open(url: String) {
         if (url.startsWith("scd://widget/")) {
             IosWidgetBridge.command(url.substringAfter("scd://widget/").substringBefore('?').substringBefore('#'))
+            return
+        }
+        if (url.startsWith("sc://", ignoreCase = true)) {
+            if (MobileAccessFlow.offerIncomingUrl(url)) {
+                val id = MobileAccessFlow.pendingId
+                val cb = MobileAuthParser.parse(url)
+                if (id != null && cb != null) {
+                    AppScope.scope.launch {
+                        runCatching { MobileAccessFlow.submit(id, cb) }
+                            .onFailure { Logs.add("auth", "mobile callback failed: ${it::class.simpleName}") }
+                    }
+                }
+            }
             return
         }
         if (SpotifyPkce.isCallback(url)) {

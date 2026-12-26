@@ -25,25 +25,32 @@ object AesCtr {
         }
     }
 
-    private fun expandKey(key: ByteArray): IntArray {
+    internal fun expandKey(key: ByteArray): IntArray {
         val rk = IntArray(176)
         for (i in 0 until 16) rk[i] = key[i].toInt() and 0xFF
         var i = 16
         var r = 0
-        val t = IntArray(4)
+        var t0: Int
+        var t1: Int
+        var t2: Int
+        var t3: Int
         while (i < 176) {
-            for (j in 0 until 4) t[j] = rk[i - 4 + j]
+            t0 = rk[i - 4]
+            t1 = rk[i - 3]
+            t2 = rk[i - 2]
+            t3 = rk[i - 1]
             if (i % 16 == 0) {
-                val tmp = t[0]
-                t[0] = sbox[t[1]] xor rcon[r++]
-                t[1] = sbox[t[2]]
-                t[2] = sbox[t[3]]
-                t[3] = sbox[tmp]
+                val tmp = t0
+                t0 = sbox[t1] xor rcon[r++]
+                t1 = sbox[t2]
+                t2 = sbox[t3]
+                t3 = sbox[tmp]
             }
-            for (j in 0 until 4) {
-                rk[i] = rk[i - 16] xor t[j]
-                i++
-            }
+            rk[i] = rk[i - 16] xor t0
+            rk[i + 1] = rk[i - 15] xor t1
+            rk[i + 2] = rk[i - 14] xor t2
+            rk[i + 3] = rk[i - 13] xor t3
+            i += 4
         }
         return rk
     }
@@ -53,65 +60,67 @@ object AesCtr {
         return (if (s and 0x100 != 0) s xor 0x11B else s) and 0xFF
     }
 
-    private fun mul(aByte: Int, b: Int): Int {
-        var a = aByte
-        var bb = b
-        var res = 0
-        while (bb != 0) {
-            if (bb and 1 != 0) res = res xor a
-            a = xtime(a)
-            bb = bb ushr 1
-        }
-        return res and 0xFF
-    }
-
-    private fun encryptBlock(block: IntArray, rk: IntArray) {
-        val s = IntArray(16)
-        for (i in 0 until 16) s[i] = block[i] xor rk[i]
+    private fun encryptBlock(s: IntArray, rk: IntArray) {
+        for (i in 0 until 16) s[i] = s[i] xor rk[i]
         for (round in 1..10) {
             for (i in 0 until 16) s[i] = sbox[s[i]]
-            val t = s.copyOf()
-            for (r in 0 until 4) for (c in 0 until 4) s[r + 4 * c] = t[r + 4 * ((c + r) % 4)]
+            val r1 = s[1]; s[1] = s[5]; s[5] = s[9]; s[9] = s[13]; s[13] = r1
+            val r2a = s[2]; val r2b = s[6]; s[2] = s[10]; s[6] = s[14]; s[10] = r2a; s[14] = r2b
+            val r3 = s[15]; s[15] = s[11]; s[11] = s[7]; s[7] = s[3]; s[3] = r3
             if (round != 10) {
-                for (c in 0 until 4) {
-                    val c0 = s[4 * c]; val c1 = s[4 * c + 1]; val c2 = s[4 * c + 2]; val c3 = s[4 * c + 3]
-                    s[4 * c] = mul(c0, 2) xor mul(c1, 3) xor c2 xor c3
-                    s[4 * c + 1] = c0 xor mul(c1, 2) xor mul(c2, 3) xor c3
-                    s[4 * c + 2] = c0 xor c1 xor mul(c2, 2) xor mul(c3, 3)
-                    s[4 * c + 3] = mul(c0, 3) xor c1 xor c2 xor mul(c3, 2)
+                var c = 0
+                while (c < 16) {
+                    val c0 = s[c]; val c1 = s[c + 1]; val c2 = s[c + 2]; val c3 = s[c + 3]
+                    val x0 = xtime(c0); val x1 = xtime(c1); val x2 = xtime(c2); val x3 = xtime(c3)
+                    s[c] = x0 xor (x1 xor c1) xor c2 xor c3
+                    s[c + 1] = c0 xor x1 xor (x2 xor c2) xor c3
+                    s[c + 2] = c0 xor c1 xor x2 xor (x3 xor c3)
+                    s[c + 3] = (x0 xor c0) xor c1 xor c2 xor x3
+                    c += 4
                 }
             }
-            for (i in 0 until 16) s[i] = s[i] xor rk[16 * round + i]
+            val ro = 16 * round
+            for (i in 0 until 16) s[i] = s[i] xor rk[ro + i]
         }
-        for (i in 0 until 16) block[i] = s[i]
+    }
+
+    internal fun applyKeystream(
+        buf: ByteArray,
+        start: Int,
+        len: Int,
+        rk: IntArray,
+        iv: ByteArray,
+        counter: IntArray,
+        block: IntArray,
+    ) {
+        if (len == 0) return
+        for (i in 0 until 16) counter[i] = iv[i].toInt() and 0xFF
+        var off = 0
+        while (off < len) {
+            for (i in 0 until 16) block[i] = counter[i]
+            encryptBlock(block, rk)
+            val n = minOf(16, len - off)
+            val base = start + off
+            for (i in 0 until n) {
+                val idx = base + i
+                buf[idx] = (buf[idx].toInt() xor block[i]).toByte()
+            }
+            var c = 15
+            while (c >= 0) {
+                val next = (counter[c] + 1) and 0xFF
+                counter[c] = next
+                if (next != 0) break
+                c--
+            }
+            off += 16
+        }
     }
 
     fun applyKeystream(buf: ByteArray, start: Int, len: Int, key: ByteArray, iv: ByteArray) {
         if (len == 0) return
         require(key.size == 16) { "key length ${key.size}" }
         require(iv.size == 16) { "iv length ${iv.size}" }
-        val rk = expandKey(key)
-        val counter = IntArray(16) { iv[it].toInt() and 0xFF }
-        val block = IntArray(16)
-        val keystream = IntArray(16)
-        var off = 0
-        while (off < len) {
-            for (i in 0 until 16) block[i] = counter[i]
-            encryptBlock(block, rk)
-            for (i in 0 until 16) keystream[i] = block[i]
-            val n = minOf(16, len - off)
-            for (i in 0 until n) {
-                val idx = start + off + i
-                buf[idx] = (buf[idx].toInt() xor keystream[i]).toByte()
-            }
-            var c = 15
-            while (c >= 0) {
-                counter[c] = (counter[c] + 1) and 0xFF
-                if (counter[c] != 0) break
-                c--
-            }
-            off += 16
-        }
+        applyKeystream(buf, start, len, expandKey(key), iv, IntArray(16), IntArray(16))
     }
 
     fun decrypt(data: ByteArray, key: ByteArray, iv: ByteArray): ByteArray {

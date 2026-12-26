@@ -4,6 +4,8 @@ import kotlinx.cinterop.*
 import platform.AVFoundation.*
 import platform.CoreFoundation.CFRelease
 import platform.MediaToolbox.*
+import platform.darwin.dispatch_async
+import platform.darwin.dispatch_get_main_queue
 
 @OptIn(ExperimentalForeignApi::class)
 object IosEq {
@@ -11,8 +13,18 @@ object IosEq {
     private const val FLAG_NON_INTERLEAVED = 32u
     private const val TAP_POST_EFFECTS = 2u
 
-    internal class TapState(val request: IosPitch?, urn: String?) {
+    internal class TapState(val request: IosPitch?, val urn: String?) {
         val dsp = EqDsp()
+        val fx = SoundFxDsp()
+        var sourceFailures = 0
+        @kotlin.concurrent.Volatile
+        var sourceError = 0
+        @kotlin.concurrent.Volatile
+        var cancelled = false
+        var attached = false
+        @kotlin.concurrent.Volatile
+        var processedFrames = 0L
+        val watchdog = TapWatchdog()
         var pitch: IosPitchUnit? = null
         val trackGain = AudioProfiles.startingGain(urn)
         var gain = 1f
@@ -24,36 +36,51 @@ object IosEq {
         val channelPtrs = arrayOfNulls<CPointer<FloatVar>>(8)
     }
 
-    internal fun attach(item: AVPlayerItem, request: IosPitch?, urn: String?) {
-        runCatching {
-            val track = item.asset.tracksWithMediaType(AVMediaTypeAudio).firstOrNull() as? AVAssetTrack
-            if (track == null) {
-                request?.failure = -4
-                return
+    internal fun attach(item: AVPlayerItem, state: TapState, onDone: (Boolean) -> Unit = {}) {
+        val request = state.request
+        item.asset.loadValuesAsynchronouslyForKeys(listOf("tracks")) {
+            dispatch_async(dispatch_get_main_queue()) {
+                if (state.cancelled) {
+                    onDone(false)
+                    return@dispatch_async
+                }
+                var ok = false
+                runCatching {
+                    val track = item.asset.tracksWithMediaType(AVMediaTypeAudio).firstOrNull() as? AVAssetTrack
+                    if (track == null) {
+                        request?.failure = -4
+                        return@runCatching
+                    }
+                    val tap = create(state)
+                    if (tap == null) {
+                        request?.failure = -4
+                        return@runCatching
+                    }
+                    try {
+                        val params = AVMutableAudioMixInputParameters()
+                        params.setTrackID(track.trackID)
+                        params.setAudioTapProcessor(tap)
+                        val mix = AVMutableAudioMix()
+                        mix.setInputParameters(listOf(params))
+                        if (!state.cancelled) {
+                            item.audioMix = mix
+                            state.attached = true
+                            ok = true
+                        }
+                    } finally {
+                        CFRelease(tap)
+                    }
+                }.onFailure {
+                    request?.failure = -4
+                    Logs.add("eq", "tap attach failed: ${it::class.simpleName}")
+                }
+                onDone(ok)
             }
-            val tap = create(request, urn)
-            if (tap == null) {
-                request?.failure = -4
-                return
-            }
-            try {
-                val params = AVMutableAudioMixInputParameters()
-                params.setTrackID(track.trackID)
-                params.setAudioTapProcessor(tap)
-                val mix = AVMutableAudioMix()
-                mix.setInputParameters(listOf(params))
-                item.audioMix = mix
-            } finally {
-                CFRelease(tap)
-            }
-        }.onFailure {
-            request?.failure = -4
-            Logs.add("eq", "tap attach failed: ${it::class.simpleName}")
         }
     }
 
-    private fun create(request: IosPitch?, urn: String?): MTAudioProcessingTapRef? = memScoped {
-        val state = StableRef.create(TapState(request, urn))
+    private fun create(tapState: TapState): MTAudioProcessingTapRef? = memScoped {
+        val state = StableRef.create(tapState)
         val callbacks = alloc<MTAudioProcessingTapCallbacks>()
         callbacks.version = 0
         callbacks.clientInfo = state.asCPointer()
@@ -98,6 +125,7 @@ object IosEq {
         state.gain = 1f
         state.channels = channels.coerceIn(1, 8)
         state.dsp.configure(rate.toInt().coerceAtLeast(8_000), state.channels)
+        state.fx.configure(rate.toInt().coerceAtLeast(8_000), state.channels)
         state.ready = state.float32 && channels in 1..8
     }
 
@@ -112,12 +140,13 @@ object IosEq {
         }
         fun data(index: Int): CPointer<FloatVar>? =
             interpretCPointer<COpaquePointerVar>(list.rawValue + 8L + index * 16L + 8L)!!.pointed.value?.reinterpret()
-        val target = if (Prefs.normalizeVolume) state.trackGain else 1f
+        val target = if (EqLive.normalizeVolume) (AudioProfiles.get(state.urn)?.gain ?: state.trackGain) else 1f
         val dsp = state.dsp
-        fun sample(c: Int, x: Float): Float {
-            val y = if (dsp.bypass) x else dsp.process(c, x.toDouble()).toFloat()
-            return if (y.isFinite()) (y * state.gain).coerceIn(-1f, 1f) else 0f
-        }
+        val fx = state.fx
+        if (target == 1f && state.gain == 1f && dsp.bypassBuffer() && fx.bypassBuffer()) return
+        dsp.beginBlock()
+        fx.beginBlock()
+        val step = state.step
         if (state.nonInterleaved) {
             val ch = state.channels
             if (buffers < ch) return
@@ -125,13 +154,58 @@ object IosEq {
                 if (!fits(c, 1)) return
                 state.channelPtrs[c] = data(c) ?: return
             }
+            if (ch == 2) {
+                val pL = state.channelPtrs[0] ?: return
+                val pR = state.channelPtrs[1] ?: return
+                for (i in 0 until frames) {
+                    if (i == 0 || dsp.isRamping || fx.isRamping || (i and 63) == 0) {
+                        dsp.beginFrame()
+                        fx.beginFrame()
+                    }
+                    if (state.gain != target) state.gain += (target - state.gain).coerceIn(-step, step)
+                    val g = state.gain
+                    if (dsp.bypass && fx.bypass && g == 1f) continue
+                    val eqL = if (dsp.bypass) pL[i].toDouble() else dsp.process(0, pL[i].toDouble())
+                    val eqR = if (dsp.bypass) pR[i].toDouble() else dsp.process(1, pR[i].toDouble())
+                    if (!fx.bypass) {
+                        fx.processStereoInPlace(eqL, eqR)
+                        pL[i] = softLimit(fx.outL * g).toFloat()
+                        pR[i] = softLimit(fx.outR * g).toFloat()
+                    } else {
+                        pL[i] = softLimit(eqL * g).toFloat()
+                        pR[i] = softLimit(eqR * g).toFloat()
+                    }
+                }
+                return
+            }
             for (i in 0 until frames) {
-                dsp.beginFrame()
-                state.gain += (target - state.gain).coerceIn(-state.step, state.step)
-                if (dsp.bypass && state.gain == 1f) continue
-                for (c in 0 until ch) {
-                    val p = state.channelPtrs[c] ?: continue
-                    p[i] = sample(c, p[i])
+                if (i == 0 || dsp.isRamping || fx.isRamping || (i and 63) == 0) {
+                    dsp.beginFrame()
+                    fx.beginFrame()
+                }
+                if (state.gain != target) state.gain += (target - state.gain).coerceIn(-step, step)
+                val g = state.gain
+                if (dsp.bypass && fx.bypass && g == 1f) continue
+                if (ch >= 2 && !fx.bypass) {
+                    val pL = state.channelPtrs[0] ?: continue
+                    val pR = state.channelPtrs[1] ?: continue
+                    val eqL = if (dsp.bypass) pL[i].toDouble() else dsp.process(0, pL[i].toDouble())
+                    val eqR = if (dsp.bypass) pR[i].toDouble() else dsp.process(1, pR[i].toDouble())
+                    fx.processStereoInPlace(eqL, eqR)
+                    pL[i] = softLimit(fx.outL * g).toFloat()
+                    pR[i] = softLimit(fx.outR * g).toFloat()
+                    for (c in 2 until ch) {
+                        val p = state.channelPtrs[c] ?: continue
+                        val eq = if (dsp.bypass) p[i].toDouble() else dsp.process(c, p[i].toDouble())
+                        p[i] = softLimit(eq * g).toFloat()
+                    }
+                } else {
+                    for (c in 0 until ch) {
+                        val p = state.channelPtrs[c] ?: continue
+                        val eq = if (dsp.bypass) p[i].toDouble() else dsp.process(c, p[i].toDouble())
+                        val out = if (ch == 1 && !fx.bypass) fx.processMono(eq) else eq
+                        p[i] = softLimit(out * g).toFloat()
+                    }
                 }
             }
         } else {
@@ -140,15 +214,34 @@ object IosEq {
             val p = data(0) ?: return
             var at = 0
             for (i in 0 until frames) {
-                dsp.beginFrame()
-                state.gain += (target - state.gain).coerceIn(-state.step, state.step)
-                if (dsp.bypass && state.gain == 1f) {
+                if (i == 0 || dsp.isRamping || fx.isRamping || (i and 63) == 0) {
+                    dsp.beginFrame()
+                    fx.beginFrame()
+                }
+                if (state.gain != target) state.gain += (target - state.gain).coerceIn(-step, step)
+                val g = state.gain
+                if (dsp.bypass && fx.bypass && g == 1f) {
                     at += ch
                     continue
                 }
-                for (c in 0 until ch) {
-                    p[at] = sample(c, p[at])
-                    at++
+                if (ch >= 2 && !fx.bypass) {
+                    val eqL = if (dsp.bypass) p[at].toDouble() else dsp.process(0, p[at].toDouble())
+                    val eqR = if (dsp.bypass) p[at + 1].toDouble() else dsp.process(1, p[at + 1].toDouble())
+                    fx.processStereoInPlace(eqL, eqR)
+                    p[at] = softLimit(fx.outL * g).toFloat()
+                    p[at + 1] = softLimit(fx.outR * g).toFloat()
+                    for (c in 2 until ch) {
+                        val eq = if (dsp.bypass) p[at + c].toDouble() else dsp.process(c, p[at + c].toDouble())
+                        p[at + c] = softLimit(eq * g).toFloat()
+                    }
+                    at += ch
+                } else {
+                    for (c in 0 until ch) {
+                        val eq = if (dsp.bypass) p[at].toDouble() else dsp.process(c, p[at].toDouble())
+                        val out = if (ch == 1 && !fx.bypass) fx.processMono(eq) else eq
+                        p[at] = softLimit(out * g).toFloat()
+                        at++
+                    }
                 }
             }
         }
@@ -213,6 +306,10 @@ private fun tapProcess(
     numberFramesOut.reinterpret<LongVar>().pointed.value = 0L
     flagsOut?.reinterpret<UIntVar>()?.pointed?.value = 0u
     val state = IosEq.stateOf(tap)
+    if ((flags and kMTAudioProcessingTapFlag_StartOfStream) != 0u) {
+        state?.dsp?.reset()
+        state?.fx?.reset()
+    }
     val pitch = state?.pitch
     var processed = false
     if (pitch != null && state.request?.failure == 0) {
@@ -227,12 +324,22 @@ private fun tapProcess(
         val status = MTAudioProcessingTapGetSourceAudio(
             tap.reinterpret(), numberFrames, bufferList.reinterpret(), flagsOut?.reinterpret(), null, numberFramesOut.reinterpret(),
         )
-        if (status != 0) return
+        if (status != 0) {
+            if (state != null && ++state.sourceFailures >= 3) state.sourceError = status
+            return
+        }
+        if (state != null) {
+            state.sourceFailures = 0
+            state.sourceError = 0
+        }
     }
     runCatching {
         val frames = numberFramesOut.reinterpret<LongVar>().pointed.value.toInt()
-        if (state != null) IosEq.process(state, bufferList, frames)
+        if (state != null && frames > 0) {
+            state.processedFrames += frames.toLong()
+            IosEq.process(state, bufferList, frames)
+        }
     }.onFailure {
-        runCatching { IosEq.stateOf(tap)?.let { state -> state.ready = false; state.dsp.reset() } }
+        runCatching { IosEq.stateOf(tap)?.let { state -> state.ready = false; state.dsp.reset(); state.fx.reset() } }
     }
 }

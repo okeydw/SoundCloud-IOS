@@ -4,6 +4,7 @@ import com.scd.android.res.*
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,7 +29,6 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -40,50 +40,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
+import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil3.compose.AsyncImage
 import kotlinx.coroutines.launch
 import kotlin.math.absoluteValue
-
-@Composable
-fun ArtBackdrop(model: Any?, glow: Color?) {
-    val p = LocalGlass.current
-    Box(Modifier.fillMaxSize().background(p.bg)) {
-        if (model != null && BlurSupport.available && LocalFx.current.blur) {
-            AsyncImage(
-                model = model,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize().graphicsLayer { scaleX = 1.3f; scaleY = 1.3f }.blur(60.dp),
-            )
-        } else if (glow != null) {
-            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(glow.copy(alpha = 0.55f), p.bg))))
-        }
-        Box(
-            Modifier.fillMaxSize().background(
-                Brush.verticalGradient(
-                    0f to p.bg.copy(alpha = 0.25f),
-                    0.55f to p.bg.copy(alpha = 0.55f),
-                    1f to p.bg.copy(alpha = 0.92f),
-                ),
-            ),
-        )
-        Backdrop(colors = listOfNotNull(glow, p.accent), wallpaper = false, stars = true, intensity = 1.2f, modifier = Modifier.background(Color.Transparent))
-    }
-}
 
 @Composable
 fun WaveMode() {
@@ -105,7 +76,7 @@ fun WaveMode() {
     }
     val pager = rememberPagerState(initialPage = startPage, pageCount = { tracks.size })
     val current = tracks.getOrNull(pager.currentPage)
-    val art = current?.artModel("t500x500")
+    val art = current?.visibleArtModel("t500x500")
     val artColor = rememberArtColor(art)
 
     LaunchedEffect(NowPlaying.urn, tracks.size) {
@@ -127,7 +98,7 @@ fun WaveMode() {
     }
 
     Box(Modifier.fillMaxSize()) {
-        ArtBackdrop(art, artColor)
+        ArtBackdrop(artColor)
 
         if (tracks.isEmpty()) {
             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
@@ -142,17 +113,15 @@ fun WaveMode() {
             VerticalPager(
                 state = pager,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(top = 120.dp, bottom = 120.dp),
+                contentPadding = PaddingValues(top = 84.dp, bottom = 20.dp),
                 key = { tracks.getOrNull(it)?.urn ?: it },
             ) { page ->
                 val t = tracks[page]
-                val offset = ((pager.currentPage - page) + pager.currentPageOffsetFraction).absoluteValue.coerceIn(0f, 1f)
                 WavePage(
                     track = t,
                     upcoming = (page + 1..minOf(page + 2, tracks.lastIndex)).map(tracks::get),
-                    previous = if (page > 0) ({ scope.launch { pager.animateScrollToPage(page - 1) }; Unit }) else null,
-                    next = if (page < tracks.lastIndex) ({ scope.launch { pager.animateScrollToPage(page + 1) }; Unit }) else null,
                     modifier = Modifier.graphicsLayer {
+                        val offset = ((pager.currentPage - page) + pager.currentPageOffsetFraction).absoluteValue.coerceIn(0f, 1f)
                         alpha = 1f - 0.6f * offset
                         val s = 1f - 0.06f * offset
                         scaleX = s
@@ -171,30 +140,20 @@ fun WaveMode() {
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconOrb(Res.drawable.ic_chevron_down, stringResource(Res.string.cd_close), size = 46.dp, onClick = { nav.pop() })
+            IconOrb(Res.drawable.ic_chevron_down, stringResource(Res.string.cd_close), size = 44.dp, onClick = { nav.pop() })
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                 LivePill(stringResource(Res.string.wave_on_air), live = NowPlaying.isPlaying)
-                Spacer(Modifier.height(5.dp))
-                Text(stringResource(Res.string.river_adapts), style = GlassType.small, color = p.text2)
+                Spacer(Modifier.height(4.dp))
+                Text(stringResource(Res.string.river_adapts), style = GlassType.small.copy(fontSize = 11.5.sp), color = p.text2, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            IconOrb(Res.drawable.ic_equalizer, stringResource(Res.string.wave_settings), size = 46.dp, onClick = { showSettings = true })
-        }
-
-        if (current != null) {
-            WaveBottomPanel(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .windowInsetsPadding(WindowInsets.navigationBars)
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                track = current,
-            )
+            IconOrb(Res.drawable.ic_equalizer, stringResource(Res.string.wave_settings), size = 44.dp, onClick = { showSettings = true })
         }
     }
 
     if (showSettings) {
         GlassSheet({ showSettings = false }, stringResource(Res.string.wave_settings)) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
+                Column(Modifier.weight(1f).padding(end = 12.dp)) {
                     Text(stringResource(Res.string.wave_fresh), style = GlassType.rowTitle, color = p.text)
                     Text(
                         stringResource(if (Prefs.waveFresh) Res.string.wave_fresh_on else Res.string.wave_fresh_off),
@@ -202,10 +161,24 @@ fun WaveMode() {
                         color = p.text2,
                     )
                 }
-                Switch(checked = Prefs.waveFresh, onCheckedChange = {
+                AppSwitch(checked = Prefs.waveFresh, onCheckedChange = {
                     Prefs.changeWaveFresh(it)
                     WaveState.refresh(controller)
                     Recommendations.refresh()
+                })
+            }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text(stringResource(Res.string.wave_hide_liked), style = GlassType.rowTitle, color = p.text)
+                    Text(
+                        stringResource(Res.string.wave_hide_liked_sub),
+                        style = GlassType.small,
+                        color = p.text2,
+                    )
+                }
+                AppSwitch(checked = Prefs.waveHideLiked, onCheckedChange = {
+                    Prefs.changeWaveHideLiked(it)
+                    WaveState.refresh(controller)
                 })
             }
             SheetAction(Res.drawable.ic_refresh, stringResource(Res.string.wave_refresh)) {
@@ -218,27 +191,44 @@ fun WaveMode() {
 }
 
 @Composable
-private fun WavePage(track: Track, upcoming: List<Track>, previous: (() -> Unit)?, next: (() -> Unit)?, modifier: Modifier, glow: Color?, onPick: () -> Unit) {
+private fun WavePage(track: Track, upcoming: List<Track>, modifier: Modifier, glow: Color?, onPick: () -> Unit) {
     val p = LocalGlass.current
+    val fx = LocalFx.current
     val context = LocalAppContext.current
     val scope = rememberCoroutineScope()
     val controller = LocalController.current
+    val isCurrent = NowPlaying.urn == track.urn
+    val samples = rememberWaveSamples(track.urn, track.waveform_url, 56)
     val liked = Likes.isLiked(track.urn)
     val disliked = Dislikes.isDisliked(track.urn)
     val heart = remember(track.urn) { Animatable(0f) }
 
-    Column(modifier.fillMaxSize().padding(horizontal = 18.dp)) {
+    Column(
+        modifier
+            .fillMaxSize()
+            .windowInsetsPadding(WindowInsets.navigationBars)
+            .padding(horizontal = 22.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.SpaceBetween,
+    ) {
         Box(
             Modifier
-                .align(Alignment.CenterHorizontally)
-                .widthIn(max = 318.dp)
+                .weight(1f, fill = false)
+                .widthIn(max = 310.dp)
                 .fillMaxWidth(),
+            contentAlignment = Alignment.Center,
         ) {
             Box(
                 Modifier
                     .fillMaxWidth()
                     .aspectRatio(1f)
-                    .shadow(34.dp, RoundedCornerShape(30.dp), clip = false, ambientColor = glow ?: p.accent, spotColor = glow ?: p.accent)
+                    .then(
+                        if (fx.glow) {
+                            Modifier.shadow(30.dp, RoundedCornerShape(28.dp), clip = false, ambientColor = glow ?: p.accent, spotColor = glow ?: p.accent)
+                        } else {
+                            Modifier
+                        },
+                    )
                     .pointerInput(track.urn) {
                         detectTapGestures(onDoubleTap = {
                             scope.launch { if (!Likes.isLiked(track.urn)) Likes.toggle(track) }
@@ -253,20 +243,25 @@ private fun WavePage(track: Track, upcoming: List<Track>, previous: (() -> Unit)
                 upcoming.asReversed().forEachIndexed { i, n ->
                     val depth = upcoming.size - i
                     Artwork(
-                        n.artModel("t250x250"),
+                        n.visibleArtModel(if (depth == 1) "t500x500" else "t250x250"),
                         Modifier
                             .matchParentSize()
                             .graphicsLayer {
-                                val s = 1f - 0.08f * depth
+                                val s = 1f - 0.07f * depth
                                 scaleX = s
                                 scaleY = s
-                                translationY = 18.dp.toPx() * depth
-                                alpha = 0.5f
+                                translationY = 14.dp.toPx() * depth
+                                alpha = 0.42f
                             },
-                        corner = 30.dp,
+                        corner = 28.dp,
                     )
                 }
-                Artwork(track.artModel("t500x500"), Modifier.matchParentSize(), corner = 30.dp)
+                Artwork(track.visibleArtModel("t500x500"), Modifier.matchParentSize(), corner = 28.dp)
+                Box(
+                    Modifier
+                        .matchParentSize()
+                        .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(28.dp)),
+                )
                 if (Prefs.streamTags || Prefs.streamDebug) {
                     Text(
                         qualityLabel(track.urn),
@@ -295,62 +290,132 @@ private fun WavePage(track: Track, upcoming: List<Track>, previous: (() -> Unit)
                 )
             }
         }
-        Spacer(Modifier.height(30.dp))
-        Row(Modifier.align(Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
-            Icon(painterResource(Res.drawable.ic_chevron_down), null, tint = p.text3, modifier = Modifier.size(14.dp).graphicsLayer { rotationZ = 180f })
-            Spacer(Modifier.width(6.dp))
-            Text(stringResource(Res.string.swipe_next), style = GlassType.small, color = p.text3)
-        }
-        Spacer(Modifier.height(14.dp))
-        Row(verticalAlignment = Alignment.Top) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    track.displayTitle,
-                    style = GlassType.title.copy(fontSize = 29.sp, lineHeight = 32.sp),
-                    color = p.text,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Spacer(Modifier.height(14.dp))
+            Text(
+                track.displayTitle,
+                style = GlassType.title.copy(fontSize = 23.sp, lineHeight = 27.sp, fontWeight = FontWeight.ExtraBold),
+                color = p.text,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                track.displayArtist,
+                style = GlassType.body.copy(fontSize = 14.5.sp, fontWeight = FontWeight.Medium),
+                color = p.text2,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                track.genre?.takeIf { it.isNotBlank() }?.let { g -> GlassChip(g, dot = p.text3) }
+                GlassChip(formatDuration(track.displayDuration), mono = true)
+            }
+            Spacer(Modifier.height(14.dp))
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(p.text.copy(alpha = if (p.dark) 0.06f else 0.045f))
+                    .border(0.75.dp, p.border, RoundedCornerShape(18.dp))
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+            ) {
+                Waveform(
+                    samples = samples,
+                    progress = { if (isCurrent && NowPlaying.duration > 0) NowPlaying.position.toFloat() / NowPlaying.duration else 0f },
+                    height = 34.dp,
+                    glow = false,
+                    reflection = fx.reflection,
+                    onSeek = if (isCurrent) { f -> controller?.let { c -> if (c.durationMs > 0) c.seekTo((f * c.durationMs).toLong()) } } else null,
                 )
-                Spacer(Modifier.height(4.dp))
-                Text(track.displayArtist, style = GlassType.body.copy(fontSize = 16.sp), color = p.text2, maxLines = 1)
-                Spacer(Modifier.height(12.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    track.genre?.takeIf { it.isNotBlank() }?.let { g -> GlassChip(g, dot = genreColor(g.lowercase())) }
-                    GlassChip(formatDuration(track.displayDuration), mono = true)
-                }
-                Spacer(Modifier.height(14.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    IconOrb(Res.drawable.ic_prev, stringResource(Res.string.cd_prev), size = 52.dp, iconSize = 25.dp, enabled = previous != null && !Together.isGuest) { previous?.invoke() }
-                    WavePlayButton(track)
-                    IconOrb(Res.drawable.ic_next, stringResource(Res.string.cd_next), size = 52.dp, iconSize = 25.dp, enabled = next != null && !Together.isGuest) { next?.invoke() }
+                Spacer(Modifier.height(3.dp))
+                Row(Modifier.fillMaxWidth()) {
+                    PositionText(isCurrent, GlassType.mono.copy(fontSize = 10.5.sp), p.text)
+                    Spacer(Modifier.weight(1f))
+                    Text(formatDuration(track.displayDuration), style = GlassType.mono.copy(fontSize = 10.5.sp), color = p.text3)
                 }
             }
-            Spacer(Modifier.width(12.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                LabeledOrb(
-                    if (liked) Res.drawable.ic_heart_filled else Res.drawable.ic_heart,
-                    stringResource(if (liked) Res.string.in_likes else Res.string.notif_like),
-                    active = liked,
-                ) { scope.launch { Likes.toggle(track) } }
-                LabeledOrb(
+            Spacer(Modifier.height(16.dp))
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(22.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconOrb(
                     if (disliked) Res.drawable.ic_thumb_down_filled else Res.drawable.ic_thumb_down,
                     stringResource(Res.string.not_that),
+                    size = 50.dp,
+                    iconSize = 22.dp,
                     tint = if (disliked) Color(0xFFFF6B6B) else null,
                 ) {
                     scope.launch {
                         if (Dislikes.toggle(track) && NowPlaying.urn == track.urn) controller?.next()
                     }
                 }
-                LabeledOrb(Res.drawable.ic_plus, stringResource(Res.string.to_playlist), onClick = onPick)
+                WavePlayButton(track)
+                IconOrb(
+                    if (liked) Res.drawable.ic_heart_filled else Res.drawable.ic_heart,
+                    stringResource(if (liked) Res.string.in_likes else Res.string.notif_like),
+                    size = 50.dp,
+                    iconSize = 22.dp,
+                    active = liked,
+                ) { scope.launch { Likes.toggle(track) } }
+            }
+            Spacer(Modifier.height(14.dp))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                WaveUtilityPill(
+                    icon = Res.drawable.ic_plus,
+                    label = stringResource(Res.string.to_playlist),
+                    active = false,
+                    onClick = onPick,
+                )
                 val saved = Downloads.isDownloaded(track.urn)
-                LabeledOrb(
-                    if (saved) Res.drawable.ic_check else Res.drawable.ic_download,
-                    stringResource(if (saved) Res.string.downloaded_short else Res.string.cd_download),
+                WaveUtilityPill(
+                    icon = if (saved) Res.drawable.ic_check else Res.drawable.ic_download,
+                    label = stringResource(if (saved) Res.string.downloaded_short else Res.string.cd_download),
                     active = saved,
-                ) { if (!saved) Downloads.enqueue(context, listOf(track)) }
+                    onClick = { if (!saved) Downloads.enqueue(context, listOf(track)) },
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(painterResource(Res.drawable.ic_chevron_down), null, tint = p.text3.copy(alpha = 0.75f), modifier = Modifier.size(13.dp).graphicsLayer { rotationZ = 180f })
+                Spacer(Modifier.width(5.dp))
+                Text(stringResource(Res.string.swipe_next), style = GlassType.small.copy(fontSize = 11.sp), color = p.text3.copy(alpha = 0.75f))
             }
         }
+    }
+}
+
+@Composable
+private fun WaveUtilityPill(icon: DrawableResource, label: String, active: Boolean, onClick: () -> Unit) {
+    val p = LocalGlass.current
+    Row(
+        Modifier
+            .clip(CircleShape)
+            .background(if (active) p.accent.copy(alpha = if (p.dark) 0.22f else 0.14f) else p.text.copy(alpha = if (p.dark) 0.08f else 0.06f))
+            .border(0.75.dp, if (active) p.accent.copy(alpha = 0.55f) else p.border, CircleShape)
+            .pressable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
+    ) {
+        Icon(painterResource(icon), null, tint = if (active) p.accent else p.text2, modifier = Modifier.size(15.dp))
+        Text(
+            label,
+            style = GlassType.small.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
+            color = if (active) p.text else p.text2,
+            maxLines = 1,
+        )
     }
 }
 
@@ -362,50 +427,19 @@ fun qualityLabel(urn: String?): String {
         LaunchedEffect(urn) { if (cached == null) Downloads.quality(urn) }
         return cached?.split(' ')?.firstOrNull() ?: "SQ"
     }
-    return if (StreamInfo.wasHq(urn)) "HQ" else "SQ"
+    return StreamInfo.badge(urn)
 }
 
 @Composable
 private fun WavePlayButton(track: Track) {
     val controller = LocalController.current
     val isCurrent = NowPlaying.urn == track.urn
-    PlayOrb(isCurrent && NowPlaying.isPlaying, 62.dp, enabled = !Together.isGuest) {
+    PlayOrb(isCurrent && NowPlaying.isPlaying, 68.dp, enabled = !Together.isGuest) {
         val c = controller ?: return@PlayOrb
         when {
             !isCurrent -> Playback.play(c, WaveState.tracks, track, autoContinue = true)
-            c.isPlaying -> c.pause()
+            c.isPlaying || c.playWhenReady -> c.pause()
             else -> c.play()
-        }
-    }
-}
-
-@Composable
-private fun WaveBottomPanel(modifier: Modifier, track: Track) {
-    val p = LocalGlass.current
-    val controller = LocalController.current
-    val isCurrent = NowPlaying.urn == track.urn
-    val samples = rememberWaveSamples(track.urn, track.waveform_url, 48)
-    Row(
-        modifier
-            .fillMaxWidth()
-            .height(76.dp)
-            .dockGlass(RoundedCornerShape(26.dp), null)
-            .padding(horizontal = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Waveform(
-                samples = samples,
-                progress = { if (isCurrent && NowPlaying.duration > 0) NowPlaying.position.toFloat() / NowPlaying.duration else 0f },
-                height = 28.dp,
-                glow = false,
-                onSeek = if (isCurrent) { f -> controller?.let { c -> if (c.durationMs > 0) c.seekTo((f * c.durationMs).toLong()) } } else null,
-            )
-            Row {
-                PositionText(isCurrent, GlassType.mono.copy(fontSize = 10.sp), p.text)
-                Spacer(Modifier.weight(1f))
-                Text(formatDuration(track.displayDuration), style = GlassType.mono.copy(fontSize = 10.sp), color = p.text3)
-            }
         }
     }
 }

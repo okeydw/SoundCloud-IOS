@@ -39,6 +39,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -67,6 +68,7 @@ fun TileGrid(
     tiles: List<Track>,
     topPadding: Dp = 0.dp,
     onLoadMore: (() -> Unit)? = null,
+    ranked: Boolean = false,
     onPlay: (Track) -> Unit,
 ) {
     if (tiles.isEmpty()) {
@@ -103,7 +105,7 @@ fun TileGrid(
                 3 -> 0.85f
                 else -> 1f
             }
-            val isCurrent = NowPlaying.urn == track.urn
+            val isCurrent by remember(track.urn) { derivedStateOf { NowPlaying.urn == track.urn } }
             Box(
                 Modifier
                     .fillMaxWidth()
@@ -118,6 +120,24 @@ fun TileGrid(
                     modifier = Modifier.matchParentSize(),
                     contentScale = ContentScale.Crop,
                 )
+                if (ranked) {
+                    val rank = index + 1
+                    Box(
+                        Modifier
+                            .align(Alignment.TopStart)
+                            .padding(6.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(if (rank <= 3) MaterialTheme.colorScheme.primary.copy(alpha = 0.92f) else Color.Black.copy(alpha = 0.65f))
+                            .padding(horizontal = 5.dp, vertical = 2.dp),
+                    ) {
+                        Text(
+                            "#$rank",
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
                 if (isCurrent) {
                     Box(
                         Modifier
@@ -180,6 +200,7 @@ fun TrackList(
     val listState = rememberLazyListState()
     InfiniteScroll(listState, canLoadMore, loading, tracks.size, onLoadMore)
     val uniqueTracks = remember(tracks) { tracks.distinctBy { it.urn } }
+    PreloadListArtwork(listState, uniqueTracks.size, 52.dp) { uniqueTracks.getOrNull(it)?.artModel("t120x120") }
 
     LazyColumn(
         Modifier.fillMaxSize(),
@@ -419,7 +440,8 @@ fun TrackRow(
     var menu by remember { mutableStateOf(false) }
     if (menu) TrackMenuDialog(track, onDismiss = { menu = false }, onPlay = onClick, onRemove = onRemove)
     val liked = Likes.isLiked(track.urn)
-    val isCurrent = NowPlaying.urn == track.urn
+    val isCurrent by remember(track.urn) { derivedStateOf { NowPlaying.urn == track.urn } }
+    val ambientLoops = Prefs.effectiveAmbientLoops()
     val accent = MaterialTheme.colorScheme.primary
     val dim = dimmed || (track.unavailable && !Prefs.playBlocked)
     val rowAlpha = if (dim) 0.4f else 1f
@@ -474,11 +496,11 @@ fun TrackRow(
                 Text(
                     track.displayTitle,
                     maxLines = 1,
-                    overflow = if (isCurrent) TextOverflow.Clip else TextOverflow.Ellipsis,
-                    softWrap = !isCurrent,
+                    overflow = if (isCurrent && ambientLoops) TextOverflow.Clip else TextOverflow.Ellipsis,
+                    softWrap = !(isCurrent && ambientLoops),
                     fontWeight = FontWeight.Medium,
                     color = if (isCurrent) accent else MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(1f, fill = false).then(if (isCurrent) Modifier.basicMarquee() else Modifier),
+                    modifier = Modifier.weight(1f, fill = false).then(if (isCurrent && ambientLoops) Modifier.basicMarquee() else Modifier),
                 )
                 if (track.goPlus) {
                     Spacer(Modifier.width(6.dp))
@@ -538,7 +560,7 @@ fun TrackRow(
 
 @Composable
 fun EqualizerBars(playing: Boolean, color: Color) {
-    if (!playing) {
+    if (!playing || !Prefs.effectiveAmbientLoops()) {
         Row(
             Modifier.size(20.dp),
             horizontalArrangement = Arrangement.spacedBy(2.dp),

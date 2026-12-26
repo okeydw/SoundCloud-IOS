@@ -4,9 +4,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.Density
 import com.scd.android.res.*
 import org.jetbrains.compose.resources.stringResource
@@ -46,11 +44,10 @@ expect fun rememberEqFilePicker(onText: (String?) -> Unit): () -> Unit
 @Composable
 expect fun rememberEqFileSaver(onDone: (Boolean) -> Unit): (name: String, text: String) -> Unit
 
-@Suppress("DEPRECATION")
 @Composable
 fun rememberEqCopier(): (String) -> Boolean {
-    val clipboard = LocalClipboardManager.current
-    return { text -> runCatching { clipboard.setText(AnnotatedString(text)) }.isSuccess }
+    val context = LocalAppContext.current
+    return { text -> runCatching { copyText(context, text) }.isSuccess }
 }
 
 fun eqExportName(format: EqFormat): String = if (format == EqFormat.APO) "soundcloud-eq.txt" else "soundcloud-graphiceq.txt"

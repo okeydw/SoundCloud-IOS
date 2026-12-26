@@ -1,4 +1,8 @@
+@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
+
 package com.scd.android
+
+import kotlinx.cinterop.useContents
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -25,16 +29,18 @@ internal fun CarOptions() {
                     editing = current.copy(devices = if (id in current.devices) current.devices - id else current.devices + (id to name))
                 }
             }
-            Label(stringResource(Res.string.car_source))
             val sources = mapOf("liked" to stringResource(Res.string.liked), "wave" to stringResource(Res.string.tab_wave),
                 "downloads" to stringResource(Res.string.storage_downloaded)) + LocalPlaylists.visible.associate { "playlist:" + it.id to it.title }
-            OptionMenu(sources, current.source) { editing = current.copy(source = it, sourceTitle = sources[it].orEmpty()) }
+            Box(Modifier.padding(horizontal = 8.dp)) {
+                OptionMenu(stringResource(Res.string.car_source), sources, current.source) { editing = current.copy(source = it, sourceTitle = sources[it].orEmpty()) }
+            }
             Toggle(stringResource(Res.string.car_autostart), "", current.autostart) { editing = current.copy(autostart = it) }
             Toggle(stringResource(Res.string.car_shuffle), "", current.shuffle) { editing = current.copy(shuffle = it) }
-            Label(stringResource(Res.string.car_eq))
             val presets = mapOf(EqPresets.NONE to stringResource(Res.string.car_eq_keep), EqPresets.OFF to stringResource(Res.string.car_eq_off)) +
                 EqPresets.builtin.associate { EqPresets.presetKey(it.id) to it.id } + EqPresets.custom.associate { EqPresets.customKey(it.id) to it.name }
-            OptionMenu(presets, current.eq) { editing = current.copy(eq = it) }
+            Box(Modifier.padding(horizontal = 8.dp)) {
+                OptionMenu(stringResource(Res.string.car_eq), presets, current.eq) { editing = current.copy(eq = it) }
+            }
             if (conflict) Hint(if (current.anyDevice) stringResource(Res.string.car_scenario_any_taken)
                 else stringResource(Res.string.car_scenario_taken, CarScenarios.conflict(current)?.name.orEmpty()))
             Row {
@@ -51,7 +57,12 @@ internal fun CarOptions() {
             Prefs.changeCarAutoplay(it)
             if (!it) IosCar.disable()
         }
-        if (Prefs.carAutoplay) Hint(stringResource(Res.string.ios_car_automation))
+        if (Prefs.carAutoplay) {
+            val supportsShortcut = remember {
+                platform.Foundation.NSProcessInfo.processInfo.operatingSystemVersion.useContents { majorVersion >= 17 }
+            }
+            Hint(stringResource(if (supportsShortcut) Res.string.ios_car_shortcut else Res.string.ios_car_automation))
+        }
         Label(stringResource(Res.string.car_scenarios))
         CarScenarios.all.forEachIndexed { index, scenario ->
             IosRow(Res.drawable.ic_speaker, scenario.name.ifBlank { stringResource(Res.string.car_scenario_number, index + 1) }) { editing = scenario }

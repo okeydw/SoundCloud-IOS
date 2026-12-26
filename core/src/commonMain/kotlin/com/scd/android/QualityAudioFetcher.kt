@@ -15,10 +15,12 @@ class QualityAudioFetcher(
         stored: Quality?,
         wanted: Quality,
         above: Quality? = null,
+        storageFirst: Boolean = false,
     ): QualityAudio? {
         val verdict = QualityLadder.Verdict()
         var fallback: QualityAudio? = null
-        var storageTried = false
+        val storageRoutes = storage.distinct().iterator()
+        var checkedFirstStorage = false
         fun accept(audio: QualityAudio?, tier: Quality): QualityAudio? {
             if (audio == null || (above != null && audio.tier.rank <= above.rank)) return null
             if (audio.tier.rank >= tier.rank) return audio
@@ -26,22 +28,32 @@ class QualityAudioFetcher(
             return null
         }
         suspend fun fromStorage(tier: Quality): QualityAudio? {
-            storageTried = true
-            for (url in storage) accept(direct(url, null, stored, verdict), tier)?.let { return it }
+            while (storageRoutes.hasNext()) {
+                accept(direct(storageRoutes.next(), null, stored, verdict), tier)?.let { return it }
+            }
             return null
         }
         try {
             val upper = QualityLadder.upperTiers(QualityLadder.allowed(wanted), above ?: Quality.SQ)
             val tiers = if (above == null) upper + Quality.SQ else upper
+            if (storageFirst && above == null && storageRoutes.hasNext() && stored == null) {
+                checkedFirstStorage = true
+                accept(direct(storageRoutes.next(), null, null, verdict), tiers.first())?.let { return it }
+            }
             for (tier in tiers) {
                 fallback?.takeIf { it.tier.rank >= tier.rank }?.let { return it }
-                if (!storageTried && (tier == Quality.SQ || (stored != null && stored.rank >= tier.rank))) {
+                if (storageRoutes.hasNext() && (tier == Quality.SQ || (stored != null && stored.rank >= tier.rank))) {
                     fromStorage(tier)?.let { return it }
                 }
                 if (QualityLadder.refuses(tier)) continue
                 for (base in streams.distinct()) {
                     val url = QualityLadder.tierUrl(base, tier)
-                    accept(direct(url, tier, null, verdict), tier)?.let { return it }
+                    val audio = direct(url, tier, null, verdict)
+                    accept(audio, tier)?.let { return it }
+                    if (audio == null && stored == null && above == null && !checkedFirstStorage && storageRoutes.hasNext()) {
+                        checkedFirstStorage = true
+                        accept(direct(storageRoutes.next(), null, null, verdict), tier)?.let { return it }
+                    }
                 }
                 if (tier != Quality.UQ) {
                     for (base in streams.distinct()) {

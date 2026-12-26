@@ -16,6 +16,8 @@ actual object Importer {
     actual val YOUTUBE: String = "youtube"
     actual val SPOTIFY: String = "spotify"
     actual val YANDEX: String = "yandex"
+    actual val VK: String = "vk"
+    actual val TEXT: String = "text"
     private const val CHUNK = 500
 
     actual var state by mutableStateOf<ImportState?>(null)
@@ -29,6 +31,7 @@ actual object Importer {
         YouTubeClient.parse(link) != null -> YOUTUBE
         SpotifySource.parse(link) != null -> SPOTIFY
         YandexSource.parse(link) != null -> YANDEX
+        VkSource.parse(link) != null -> VK
         else -> null
     }
 
@@ -152,6 +155,29 @@ actual object Importer {
         }
     }
 
+    actual fun vk(context: PlatformContext, link: String?, token: String?, asPlaylist: Boolean, download: Boolean) {
+        val ref = link?.let { VkSource.parse(it) }
+        if (link != null && ref == null) return
+        run(VK) {
+            val source = VkSource(token)
+            val list = withContext(IoDispatcher) {
+                val onProgress: (Int) -> Unit = { n -> progress(n) }
+                if (ref == null) source.myAudio(onProgress) else source.fetch(ref, onProgress)
+            }
+            val toPlaylist = ref !is VkRef.Track && asPlaylist
+            matchAndSave(context, list, if (toPlaylist) list.title else null, if (toPlaylist) download else true)
+        }
+    }
+
+    actual fun textFile(context: PlatformContext, title: String, content: String, asPlaylist: Boolean, download: Boolean) {
+        run(TEXT) {
+            val parsed = withContext(Dispatchers.Default) { TextListParser.parse(content, title) }
+            if (parsed.tracks.isEmpty()) throw ImportException("file", "no tracks in file")
+            val list = ExtList(parsed.title, parsed.tracks.map { ExtTrack(it.title, it.artist, it.durationMs) })
+            matchAndSave(context, list, if (asPlaylist) list.title else null, if (asPlaylist) download else true)
+        }
+    }
+
     private fun singlesPlaylist(): LocalPlaylist =
         LocalPlaylists.visible.firstOrNull { it.source == YouTubeImport.SINGLES }
             ?: LocalPlaylists.create(Strings.get("import_yt_singles"), true, emptyList(), localOnly = true, source = YouTubeImport.SINGLES)
@@ -160,6 +186,7 @@ actual object Importer {
         YouTubeClient.parse(link)?.let { return it is YtRef.Playlist }
         SpotifySource.parse(link)?.let { return it.first != "track" }
         YandexSource.parse(link)?.let { return it !is YmRef.Track }
+        VkSource.parse(link)?.let { return it !is VkRef.Track }
         return false
     }
 

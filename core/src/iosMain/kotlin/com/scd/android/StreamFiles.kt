@@ -14,9 +14,14 @@ import platform.CoreMedia.CMTimeGetSeconds
 object StreamFiles {
     private val maintenance = Any()
     private val exts = listOf("mp3", "m4a", "ogg", "flac", "wav")
-    private val inflight = HashMap<String, Deferred<String?>>()
+    private class Fetch(val job: Deferred<String?>, var listeners: Int = 0)
+    private val inflight = HashMap<String, Fetch>()
     private val lock = Any()
     private val validated = HashMap<String, Long>()
+    private val cachedIndex = HashMap<String, String>()
+    private var indexLoaded = false
+    private val safeUrnRegex = Regex("[^A-Za-z0-9_-]")
+    private val cachedTrackRegex = Regex("^soundcloud_tracks_([0-9]+)\\.(mp3|m4a|ogg|flac|wav)$")
 
     private val dir: String by lazy {
         val caches = NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, true).firstOrNull() as? String
@@ -29,9 +34,29 @@ object StreamFiles {
         Fs.list(folder).filterNot { ".part" in it.substringAfterLast('/') }
     }
 
-    private fun base(urn: String) = urn.replace(Regex("[^A-Za-z0-9_-]"), "_")
+    private fun base(urn: String) = urn.replace(safeUrnRegex, "_")
 
-    fun cached(urn: String): String? = exts.map { "$dir/${base(urn)}.$it" }.firstOrNull { Fs.exists(it) }
+    private fun ensureIndexLocked() {
+        if (indexLoaded) return
+        cachedIndex.clear()
+        val files = Fs.list(dir)
+        for (path in files) {
+            val file = path.substringAfterLast('/')
+            val dot = file.lastIndexOf('.')
+            if (dot <= 0) continue
+            val ext = file.substring(dot + 1)
+            if (ext in exts) cachedIndex[file.substring(0, dot)] = path
+        }
+        indexLoaded = true
+    }
+
+    fun cached(urn: String): String? {
+        val key = base(urn)
+        return locked(lock) {
+            ensureIndexLocked()
+            cachedIndex[key]
+        }
+    }
 
     fun readyCached(urn: String): String? = if (locked(lock) { validated.containsKey(urn) }) cached(urn) else null
 
@@ -40,15 +65,19 @@ object StreamFiles {
     private fun expected(track: Track): Long = maxOf(track.duration, track.full_duration ?: 0L, DurationCache.get(track.urn))
 
     fun drop(urn: String) = locked(maintenance) {
-        locked(lock) { validated.remove(urn) }
+        val key = base(urn)
+        locked(lock) {
+            validated.remove(urn)
+            if (indexLoaded) cachedIndex.remove(key)
+        }
         ServedQuality.forget(urn)
         Fs.delete(visualDirectory(urn))
-        exts.forEach { Fs.delete("$dir/${base(urn)}.$it") }
+        exts.forEach { Fs.delete("$dir/$key.$it") }
     }
 
     fun cachedTracks(): List<Track> = Fs.list(dir).mapNotNull { path ->
         val file = path.substringAfterLast('/')
-        val match = Regex("^soundcloud_tracks_([0-9]+)\\.(mp3|m4a|ogg|flac|wav)$").matchEntire(file) ?: return@mapNotNull null
+        val match = cachedTrackRegex.matchEntire(file) ?: return@mapNotNull null
         val urn = "soundcloud:tracks:${match.groupValues[1]}"
         Track(urn = urn, duration = DurationCache.get(urn))
     }.distinctBy { it.urn }
@@ -63,7 +92,7 @@ object StreamFiles {
         if (busy()) return RepairOutcome.REMAINING
         val stamp = fileStamp(path) ?: return RepairOutcome.REMAINING
         val bytes = Fs.readAtomic(path) ?: return RepairOutcome.REMAINING
-        val prepared = prepare(track, bytes) ?: return RepairOutcome.REMAINING
+        val prepared = prepare(track, bytes, existingPath = path) ?: return RepairOutcome.REMAINING
         kotlinx.coroutines.currentCoroutineContext().ensureActive()
         return locked(maintenance) {
             if (busy() || fileStamp(path) != stamp || cached(track.urn) != path) return@locked RepairOutcome.REMAINING
@@ -81,22 +110,40 @@ object StreamFiles {
         return inode to date.timeIntervalSince1970
     }
 
-    private fun qualityFetcher(track: Track) = QualityAudioFetcher(::request, ::source) { prepare(track, it) }
+    private suspend fun debugResponse(response: HttpResponse) {
+        if (!Prefs.streamDebug || kotlin.coroutines.coroutineContext[PlaybackTransfer] == null) return
+        val host = NSURL.URLWithString(response.finalUrl)?.host ?: return
+        val quality = Quality.parse(response.header("x-audio-quality"))?.badge.orEmpty()
+        withContext(kotlinx.coroutines.Dispatchers.Main) {
+            Toasts.show("HTTP ${response.code} @$host $quality".trimEnd())
+        }
+    }
 
-    internal fun prepare(track: Track, bytes: ByteArray): ByteArray? {
+    private fun qualityFetcher(track: Track): QualityAudioFetcher {
+        val unavailable = mutableSetOf<String>()
+        return QualityAudioFetcher({ url -> request(url, unavailable) }, ::source) { prepare(track, it) }
+    }
+
+    internal fun prepare(track: Track, bytes: ByteArray, existingPath: String? = null): ByteArray? {
         if (!looksLikeAudio(bytes)) return null
         val indexed = AacSeekIndex.normalize(bytes) ?: return null
         val prepared = if (indexed === bytes && ClearMp4.needsRepair(bytes)) bytes.copyOf().also(ClearMp4::repair) else indexed
         val expected = expected(track)
         if (expected <= 45_000L && prepared === bytes) return bytes
-        val path = "$dir/probe-${NSUUID().UUIDString}.${extFor(prepared)}"
-        val duration = try {
-            Fs.writeAtomic(path, prepared)
-            val asset = AVURLAsset.URLAssetWithURL(NSURL.fileURLWithPath(path), mapOf(AVURLAssetPreferPreciseDurationAndTimingKey to true))
-            if (prepared !== bytes && asset.tracksWithMediaType(AVMediaTypeAudio).isEmpty()) return null
+        val duration = if (prepared === bytes && existingPath != null) {
+            val asset = AVURLAsset.URLAssetWithURL(NSURL.fileURLWithPath(existingPath), null)
             CMTimeGetSeconds(asset.duration).takeIf { it.isFinite() && it > 0 }?.let { (it * 1000).toLong() }
-        } finally {
-            Fs.delete(path)
+        } else {
+            val path = "$dir/probe-${NSUUID().UUIDString}.${extFor(prepared)}"
+            try {
+                Fs.writeAtomic(path, prepared)
+                val options = if (prepared !== bytes) mapOf<Any?, Any?>(AVURLAssetPreferPreciseDurationAndTimingKey to true) else null
+                val asset = AVURLAsset.URLAssetWithURL(NSURL.fileURLWithPath(path), options)
+                if (prepared !== bytes && asset.tracksWithMediaType(AVMediaTypeAudio).isEmpty()) return null
+                CMTimeGetSeconds(asset.duration).takeIf { it.isFinite() && it > 0 }?.let { (it * 1000).toLong() }
+            } finally {
+                Fs.delete(path)
+            }
         }
         if (prepared !== bytes && (duration == null || duration < expected - maxOf(1_000L, expected / 25))) return null
         val rejection = AudioCompleteness.rejection(duration, prepared.size, expected)
@@ -104,9 +151,17 @@ object StreamFiles {
         return prepared.takeIf { rejection == null }
     }
 
+    private fun audioHosts(service: String): List<String> {
+        val main = Endpoints.serviceHosts(service)
+        val star = if (Prefs.star) Endpoints.serviceHosts("$service-star") else emptyList()
+        val hosts = if (Endpoints.starApiActive) star + main else main + star
+        if (Endpoints.relayMode != Endpoints.AUTO) return hosts
+        val down = Endpoints.statuses.filter { !it.ok || it.cut }.map { it.node }.toSet()
+        return hosts.sortedBy { it.substringAfter('.').substringBefore('.') in down }
+    }
+
     private fun streamUrls(track: Track): List<String> =
-        ((if (Prefs.star) Endpoints.serviceHosts("stream-star") else emptyList()) + Endpoints.serviceHosts("stream"))
-            .map { "$it/stream/${formEncode(track.urn)}" }
+        audioHosts("stream").map { "$it/stream/${formEncode(track.urn)}" }
 
     suspend fun fetchFor(track: Track, above: Quality, wanted: Quality): QualityAudio? = withContext(IoDispatcher) {
         if (Prefs.offline || !isScUrn(track.urn)) return@withContext null
@@ -115,64 +170,122 @@ object StreamFiles {
 
     fun replace(urn: String, bytes: ByteArray, tier: Quality) = locked(maintenance) {
         require(looksLikeAudio(bytes)) { "Invalid audio cache replacement" }
-        val target = "$dir/${base(urn)}.${extFor(bytes)}"
+        val key = base(urn)
+        val target = "$dir/$key.${extFor(bytes)}"
         Fs.writeAtomic(target, bytes)
-        exts.map { "$dir/${base(urn)}.$it" }.filter { it != target }.forEach { Fs.delete(it) }
+        exts.map { "$dir/$key.$it" }.filter { it != target }.forEach { Fs.delete(it) }
         ServedQuality.record(urn, tier)
-        locked(lock) { validated[urn] = DurationCache.get(urn) }
+        locked(lock) {
+            validated[urn] = DurationCache.get(urn)
+            if (indexLoaded) cachedIndex[key] = target
+        }
     }
 
     suspend fun get(track: Track): String? {
         readyCached(track)?.let { TrackVisuals.afterAudio(track); return it }
-        val job = locked(lock) {
+        val priority = kotlin.coroutines.coroutineContext[PlaybackTransfer] ?: StreamPrefetch
+        val fetch = locked(lock) {
             inflight.getOrPut(track.urn) {
-                AppScope.scope.async(IoDispatcher) {
+                Fetch(AppScope.scope.async(IoDispatcher + priority, start = kotlinx.coroutines.CoroutineStart.LAZY) {
                     cached(track.urn)?.let { path ->
                         if (inspectCache(track, path, background = false) != RepairOutcome.REMAINING) return@async path
                     }
                     val audio = audio(track) ?: return@async null
+                    kotlinx.coroutines.currentCoroutineContext().ensureActive()
                     val path = "$dir/${base(track.urn)}.${extFor(audio.bytes)}"
                     replace(track.urn, audio.bytes, audio.tier)
                     locked(lock) { validated[track.urn] = expected(track) }
                     prune()
                     path
-                }
-            }
+                })
+            }.also { it.listeners++ }
         }
         return try {
-            job.await()?.also { TrackVisuals.afterAudio(track) }
+            fetch.job.await()?.also { TrackVisuals.afterAudio(track) }
         } finally {
-            locked(lock) { if (inflight[track.urn] === job) inflight.remove(track.urn) }
+            val unused = locked(lock) {
+                fetch.listeners--
+                if (fetch.listeners == 0) inflight.remove(track.urn) else null
+            }
+            unused?.job?.cancel()
         }
+    }
+
+    private suspend fun storageSource(track: Track, tier: Quality): Pair<NSURL, Quality>? {
+        val known = Quality.parse(track.scdMeta?.storage_quality)
+        if (known != null && known.rank < tier.rank) return null
+        val url = storageUrls(track.urn).firstOrNull() ?: return null
+        val result = try {
+            Http.execute(HttpRequest(url, method = "HEAD", profile = HttpProfile.QUICK, forceNetwork = true))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return null
+        }
+        if (!result.isSuccessful || !Endpoints.trustedUrl(result.finalUrl)) return null
+        val type = result.header("content-type")?.substringBefore(';')?.lowercase() ?: return null
+        if (!type.startsWith("audio/") && type != "application/octet-stream") return null
+        val actual = Quality.parse(result.header("x-audio-quality")) ?: known ?: return null
+        if (actual.rank < tier.rank) return null
+        debugResponse(result)
+        return NSURL.URLWithString(result.finalUrl)?.let { it to actual }
     }
 
     suspend fun streamingSource(track: Track): Pair<NSURL, Quality>? = withContext(IoDispatcher) {
         val tier = QualityLadder.allowed(QualityLadder.wanted())
         if (!isScUrn(track.urn) || Prefs.offline || Prefs.eqEnabled ||
             (Prefs.pitchMode == SpeedPitch.MODE_MANUAL && Prefs.pitchSemitones != 0f)) return@withContext null
-        val endpoint = streamUrls(track).firstOrNull() ?: return@withContext null
-        val metadataUrl = QualityLadder.tierUrl(endpoint.replaceFirst("/stream/", "/download/"), tier)
-        val (resolved, headers) = Api.authorizedHeaders(metadataUrl)
-        val result = Http.execute(HttpRequest(resolved, headers = headers, profile = HttpProfile.QUICK, forceNetwork = true))
-        if (!result.isSuccessful) return@withContext null
-        val candidates = Api.parseDownload(result.text())?.candidates.orEmpty()
-        val selected = if (Prefs.streamQuality == Prefs.QUALITY_AUTO) {
-            val stored = Quality.parse(track.scdMeta?.storage_quality)
-            (candidates.mapNotNull { Quality.parse(it.quality) } + listOfNotNull(stored))
-                .filter { it.rank <= tier.rank }.maxByOrNull { it.rank } ?: return@withContext null
-        } else tier
-        for (candidate in candidates) {
-            val quality = Quality.parse(candidate.quality) ?: continue
-            if (quality != selected) continue
-            val target = when (candidate.kind) {
-                "progressive" -> candidate.url
-                "hls" -> candidate.manifest_url
-                else -> null
-            } ?: continue
-            val url = NSURL.URLWithString(target) ?: continue
-            val host = url.host?.lowercase() ?: continue
-            if (url.scheme != "https" || url.user != null || url.password != null) continue
-            if (host.endsWith(".sndcdn.com") || host.endsWith(".soundcloud.cloud")) return@withContext url to quality
+        fun directUrl(raw: String?): NSURL? {
+            val url = raw?.let(NSURL::URLWithString) ?: return null
+            val host = url.host?.lowercase() ?: return null
+            if (url.scheme != "https" || url.user != null || url.password != null) return null
+            return url.takeIf { host.endsWith(".sndcdn.com") || host.endsWith(".soundcloud.cloud") }
+        }
+        if (Prefs.storageFirst && Endpoints.activeNode !in ProRelay.nodes) {
+            storageSource(track, tier)?.let { return@withContext it }
+        }
+        for (endpoint in streamUrls(track).distinct()) {
+            val metadataUrl = QualityLadder.tierUrl(endpoint.replaceFirst("/stream/", "/download/"), tier)
+            val result = try {
+                val (resolved, headers) = Api.authorizedHeaders(metadataUrl)
+                Http.execute(HttpRequest(resolved, headers = headers, profile = HttpProfile.QUICK, forceNetwork = true))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                continue
+            }
+            debugResponse(result)
+            if (!result.isSuccessful) continue
+            val candidates = Api.parseDownload(result.text())?.candidates.orEmpty()
+            val selected = if (Prefs.streamQuality == Prefs.QUALITY_AUTO) {
+                val stored = Quality.parse(track.scdMeta?.storage_quality)
+                (candidates.mapNotNull { Quality.parse(it.quality) } + listOfNotNull(stored))
+                    .filter { it.rank <= tier.rank }.maxByOrNull { it.rank } ?: continue
+            } else tier
+            for (candidate in candidates) {
+                val quality = Quality.parse(candidate.quality) ?: continue
+                if (quality != selected) continue
+                val target = when (candidate.kind) {
+                    "progressive" -> candidate.url
+                    "hls" -> candidate.manifest_url
+                    else -> null
+                } ?: continue
+                directUrl(target)?.let { return@withContext it to quality }
+            }
+        }
+        if (!Prefs.storageFirst && Endpoints.activeNode !in ProRelay.nodes) {
+            storageSource(track, tier)?.let { return@withContext it }
+        }
+        if (Prefs.anonFallback) {
+            val raw = try {
+                ScAnon.sourceUrl(track.urn)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+            val target = raw?.let { if (HlsSource.isHls(it)) HlsSource.manifest(it) else it }
+            directUrl(target)?.let { return@withContext it to Quality.SQ }
         }
         null
     }
@@ -185,7 +298,10 @@ object StreamFiles {
             return@withContext YouTubeImport.fetch(track)?.let { prepare(track, it) }?.let { QualityAudio(it, Quality.SQ) }
         }
         val started = nowMillis()
-        val got = qualityFetcher(track).fetch(streamUrls(track), storageUrls(track.urn), Quality.parse(track.scdMeta?.storage_quality), wanted)
+        val got = qualityFetcher(track).fetch(
+            streamUrls(track), storageUrls(track.urn), Quality.parse(track.scdMeta?.storage_quality), wanted,
+            storageFirst = Prefs.storageFirst,
+        )
             ?: if (isScUrn(track.urn)) {
                 val url = try { ScAnon.sourceUrl(track.urn) }
                 catch (e: CancellationException) { throw e }
@@ -234,6 +350,11 @@ object StreamFiles {
 
     private val storageDown = HashMap<String, Long>()
 
+    fun onNetworkChanged() = locked(lock) {
+        lastGoodStorage = null
+        storageDown.clear()
+    }
+
     private fun storageCooling(host: String): Boolean = locked(lock) {
         val at = storageDown[host] ?: return@locked false
         nowMillis() - at < 60_000L
@@ -242,7 +363,7 @@ object StreamFiles {
     private fun storageUrls(urn: String): List<String> {
         if (!urn.startsWith("soundcloud:tracks:")) return emptyList()
         val file = urn.replace(':', '_') + ".m4a"
-        val bases = (if (Prefs.star) Endpoints.serviceHosts("storage-star") else emptyList()) + Endpoints.serviceHosts("storage")
+        val bases = audioHosts("storage")
         return bases.map { "$it/$file" }
             .filter { !storageCooling(it.substringAfter("://").substringBefore('/')) }
             .sortedBy { if (it.substringAfter("://").substringBefore('/') == lastGoodStorage) 0 else 1 }
@@ -251,20 +372,39 @@ object StreamFiles {
     private suspend fun fetch(url: String): ByteArray? =
         request(url)?.takeIf { it.isSuccessful && looksLikeAudio(it.body) }?.body
 
-    private suspend fun request(url: String): HttpResponse? {
+    private suspend fun request(url: String, unavailable: MutableSet<String>? = null): HttpResponse? {
         val (u, h) = Api.authorizedHeaders(url)
         val host = u.substringAfter("://").substringBefore('/')
+        if (unavailable?.contains(host) == true) return null
         val storage = host.startsWith("storage")
         val res = runCatching {
             Http.execute(HttpRequest(u, headers = h, profile = HttpProfile.SLOW, forceNetwork = true))
         }.getOrElse {
             if (it is CancellationException) throw it
-            Logs.add("stream", "fail ${it::class.simpleName} @$host")
-            if (storage) locked(lock) { storageDown[host] = nowMillis() }
+            val failure = it as? AudioNetworkFailure
+            val transfer = it as? AudioTransferFailure
+            val failedHost = failure?.host ?: transfer?.host ?: host
+            val code = failure?.code ?: transfer?.code
+            if (code != null && failedHost == host) unavailable?.add(host)
+            val reason = code?.let { value -> "URL $value" } ?: it::class.simpleName
+            val via = if (failedHost == host) "" else " via $host"
+            Logs.add("stream", "fail $reason @$failedHost$via")
+            if (storage && failedHost == host) locked(lock) { storageDown[host] = nowMillis() }
             return null
         }
+        if (unavailable != null && res.code != 404) debugResponse(res)
         if (!res.isSuccessful) {
-            if (!(host.startsWith("storage") && res.code == 404)) Logs.add("stream", "HTTP ${res.code} @$host")
+            if (!(storage && res.code == 404)) {
+                val finalHost = NSURL.URLWithString(res.finalUrl)?.host ?: host
+                val via = if (finalHost == host) "" else " via $host"
+                val stage = when {
+                    storage -> "storage"
+                    url.substringBefore('?').contains("/download/") -> "download"
+                    url.substringBefore('?').contains("/stream/") -> "stream"
+                    else -> "source"
+                }
+                Logs.add("stream", "HTTP ${res.code} @$finalHost$via ($stage)")
+            }
             if (res.code == 401 && url.contains("/stream/")) SessionState.streamDenied()
             return res
         }
@@ -315,6 +455,13 @@ object StreamFiles {
         pruneStreamCache(files, Prefs.cacheLimit, cutoff, clear, protected = { path ->
             val key = path.substringAfterLast('/').substringBeforeLast('.')
             path.substringBeforeLast('/') == NowPlaying.urn?.let(::visualDirectory) || key == NowPlaying.urn?.let(::base) || locked(lock) { inflight.keys.any { base(it) == key } }
-        }, remove = Fs::delete)
+        }, remove = { path ->
+            val removed = Fs.delete(path)
+            if (removed && path.substringBeforeLast('/') == dir) {
+                val key = path.substringAfterLast('/').substringBeforeLast('.')
+                locked(lock) { if (indexLoaded && cachedIndex[key] == path) cachedIndex.remove(key) }
+            }
+            removed
+        })
     }
 }

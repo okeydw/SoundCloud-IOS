@@ -10,6 +10,8 @@ expect fun showToast(context: PlatformContext, text: String)
 
 expect fun copyText(context: PlatformContext, text: String)
 
+expect fun readClipboardText(context: PlatformContext): String?
+
 expect fun shareText(context: PlatformContext, text: String, title: String? = null)
 
 expect fun appVersionName(context: PlatformContext): String?
@@ -33,4 +35,5 @@ object PlatformHooks {
     var backfillArt: suspend () -> Unit = {}
     var offlineReady: (String) -> Boolean = { Downloads.isDownloaded(it) }
     var meteredBlocked: () -> Boolean = { false }
+    var toast: (String) -> Unit = {}
 }

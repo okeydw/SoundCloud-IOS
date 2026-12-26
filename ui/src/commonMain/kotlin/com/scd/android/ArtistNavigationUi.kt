@@ -2,6 +2,8 @@ package com.scd.android
 
 import com.scd.android.res.*
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -12,10 +14,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import org.jetbrains.compose.resources.stringResource
-import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
@@ -50,19 +49,32 @@ fun TrackArtistNames(
     enabled: Boolean = !Prefs.offline,
     fallbackName: String = "",
     onOpen: (ArtistDestination) -> Unit = { it.open() },
+    onPickMultiple: ((List<TrackArtistLink>) -> Unit)? = null,
 ) {
     val artists = remember(track) { track.artistLinks() }
-    val text = buildAnnotatedString {
-        if (artists.isEmpty()) append(fallbackName)
-        artists.forEachIndexed { index, artist ->
-            if (index > 0) append(", ")
-            val target = artist.destination
-            if (enabled && target != null) {
-                withLink(LinkAnnotation.Clickable("artist:$index") { onOpen(target) }) { append(artist.name) }
+    val navigable = remember(artists) { artists.navigable() }
+    val label = remember(artists, fallbackName) {
+        if (artists.isEmpty()) fallbackName else artists.joinToString(", ") { it.name }
+    }
+    val canClick = enabled && navigable.isNotEmpty()
+    val clickModifier = if (canClick) {
+        Modifier.clickable(
+            interactionSource = remember { MutableInteractionSource() },
+            indication = null,
+        ) {
+            if (navigable.size > 1 && onPickMultiple != null) {
+                onPickMultiple(navigable)
             } else {
-                append(artist.name)
+                navigable.first().destination?.let(onOpen)
             }
         }
-    }
-    Text(text, modifier = modifier, style = style, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    } else Modifier
+    Text(
+        label,
+        modifier = modifier.then(clickModifier),
+        style = style,
+        color = color,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
 }

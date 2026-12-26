@@ -800,6 +800,7 @@
     <string name="remove_album">Gespeichertes Album entfernen</string>
     <string name="sleep_custom_minutes">Minuten (1–1440)</string>
     <string name="sleep_custom_start">Starten</string>
+    <string name="ios_car_shortcut">Ab iOS 17 kannst du in Kurzbefehle eine Bluetooth-Automation für dein Gerät anlegen. Wähle Sofort ausführen und füge die Aktion SoundCloud Auto hinzu.</string>
     <string name="ios_car_automation">Erstelle in Kurzbefehle eine Bluetooth-Automation für dein Gerät. Wähle „Sofort ausführen“ und öffne SoundCloud mit „App öffnen“.</string>
     <string name="video_artwork">Video statt Cover</string>
     <string name="image_eyedropper">Farbe aus einem Bild wählen</string>
@@ -849,4 +850,23 @@
     <string name="quality_uq_label">Maximum · UQ</string>
     <string name="playlist_pinned">Angeheftet</string>
     <string name="presence_summary">Aktuellen Titel im Discord-Status anzeigen</string>
+    <string name="recap_title">Dein Rückblick %1$d</string>
+    <string name="recap_intro">Dein Jahr in Musik</string>
+    <string name="recap_minutes">Minuten Musik</string>
+    <string name="recap_days">Am Stück · %1$d Tage</string>
+    <string name="recap_artist">Dein Top-Act</string>
+    <string name="recap_night">Nachteule</string>
+    <string name="recap_morning">Frühaufsteher</string>
+    <string name="recap_day">Tagsüber aktiv</string>
+    <string name="recap_evening">Abends aktiv</string>
+    <string name="recap_share">%1$d%% deiner Wiedergaben</string>
+    <string name="recap_peak">Lieblingstag · %1$s    Spitzenzeit · %2$d:00</string>
+    <string name="recap_outro">Bis %1$d</string>
+    <string name="recap_again">Von vorn</string>
+    <string name="recap_empty">Für deinen Rückblick fehlen noch Wiedergaben</string>
+    <string name="recap_next">Weiter</string>
+    <string name="recap_gift">Star verschenken</string>
+    <string name="recap_get_star">Star holen</string>
+    <string name="keep_player_awake">Display eingeschaltet lassen</string>
+    <string name="keep_player_awake_hint">Solange der Player in der Vollansicht geöffnet ist</string>
 </resources>

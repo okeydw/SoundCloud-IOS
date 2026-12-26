@@ -242,7 +242,14 @@ actual object Downloads {
 
     private val audioExts = listOf("m4a", "mp3", "ogg", "aac", "webm")
 
-    private fun baseName(urn: String) = urn.replace(Regex("[^A-Za-z0-9._-]"), "_")
+    private val SAFE_NAME_RE = Regex("[^A-Za-z0-9._-]")
+    private val artPathCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    internal fun invalidateArtCache(urn: String) {
+        artPathCache.remove(urn)
+    }
+
+    private fun baseName(urn: String) = urn.replace(SAFE_NAME_RE, "_")
 
     private val volumePrefs by lazy { appContext.getSharedPreferences("download_volumes", Context.MODE_PRIVATE) }
 
@@ -299,7 +306,7 @@ actual object Downloads {
 
     private fun cachedCover(urn: String) = visualCacheAudio(urn).let { File(it.parentFile, it.nameWithoutExtension + ".jpg") }
 
-    internal suspend fun storeVisualArtwork(track: Track, pinned: Boolean): Boolean {
+    internal actual suspend fun storeVisualArtwork(track: Track, pinned: Boolean): Boolean {
         if (pinned) {
             val target = artFor(track.urn)
             if (target.isFile) return true
@@ -318,10 +325,16 @@ actual object Downloads {
     }
 
     fun artFor(urn: String): File =
-        File(dir, urn.replace(Regex("[^A-Za-z0-9._-]"), "_") + ".jpg")
+        File(dir, baseName(urn) + ".jpg")
 
-    fun artPathOrNull(urn: String): String? =
-        listOf(artFor(urn), cachedCover(urn)).firstOrNull { it.isFile && it.length() > 0 }?.absolutePath
+    fun artPathOrNull(urn: String): String? {
+        if (!::dir.isInitialized || !::appContext.isInitialized) return null
+        artPathCache[urn]?.let { return it.ifEmpty { null } }
+        val found = listOf(artFor(urn), cachedCover(urn)).firstOrNull { it.isFile && it.length() > 0 }?.absolutePath
+        if (artPathCache.size > 6000) artPathCache.clear()
+        artPathCache[urn] = found ?: ""
+        return found
+    }
 
     private fun truncated(file: File, expectedMs: Long, urn: String, goPlus: Boolean): Boolean {
         if (AudioProbe.tooSmall(file.length(), expectedMs)) return true
@@ -455,26 +468,42 @@ actual object Downloads {
 
     private suspend fun downloadArt(track: Track): Boolean = withContext(Dispatchers.IO) {
         artworkLocks[track.urn.hashCode().ushr(1) % artworkLocks.size].withLock { writeCover(track) }
+            .also { if (it) PlaylistArt.trackSaved(track.urn) }
+    }
+
+    private val coverClient by lazy {
+        Api.http.newBuilder()
+            .cache(null)
+            .connectTimeout(4, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
+            .callTimeout(12, java.util.concurrent.TimeUnit.SECONDS)
+            .build()
     }
 
     private fun writeCover(track: Track, target: File = artFor(track.urn)): Boolean {
         val epoch = MediaCache.visualEpoch
         if (target.exists() && target.length() > 0) return true
+        val size = if (track.urn.startsWith("playlist-art:")) "t250x250" else "t500x500"
         val requests = buildList {
-            for (raw in VideoCovers.thumbnails(track)) {
+            for (raw in VideoCovers.thumbnails(track, size)) {
                 if (raw.contains("sndcdn.com")) {
                     val (name, value) = Api.imageProxyTarget(raw)
-                    Endpoints.imageHosts.forEach { host ->
-                        add(Request.Builder().url("$host/?t=${android.net.Uri.encode(value)}").header(name, value).build())
+                    ImageRoute.candidates(raw, android.net.Uri.encode(value)).forEach { candidate ->
+                        val direct = candidate == raw
+                        add(Request.Builder().url(candidate).apply { if (!direct) header(name, value) }.build() to direct)
                     }
+                } else {
+                    add(Request.Builder().url(raw).build() to true)
                 }
-                add(Request.Builder().url(raw).build())
             }
         }
         val tmp = File(target.path + ".part")
-        for (req in requests) {
-            val ok = runCatching {
-                client.newCall(req).execute().use { res ->
+        for ((req, direct) in requests) {
+            val url = req.url.toString()
+            var code = 0
+            val ok = try {
+                coverClient.newCall(req).execute().use { res ->
+                    code = res.code
                     val body = res.body
                     if (!res.isSuccessful || body == null) return@use false
                     tmp.outputStream().use { out -> body.byteStream().copyTo(out) }
@@ -482,9 +511,17 @@ actual object Downloads {
                     android.graphics.BitmapFactory.decodeFile(tmp.path, bounds)
                     bounds.outWidth > 0
                 }
-            }.getOrDefault(false)
+            } catch (e: Exception) {
+                if (!direct) ImageRoute.failed(url, e.javaClass.simpleName)
+                false
+            }
             if (target == cachedCover(track.urn) && epoch != MediaCache.visualEpoch) { tmp.delete(); return false }
-            if (ok && tmp.renameTo(target)) return true
+            if (ok && tmp.renameTo(target)) {
+                if (!direct) ImageRoute.ok(url)
+                invalidateArtCache(track.urn)
+                return true
+            }
+            if (!ok && code != 0 && code != 404 && !direct) ImageRoute.failed(url, "HTTP $code")
             tmp.delete()
         }
         return false
@@ -538,6 +575,7 @@ actual object Downloads {
             if (!tmp.renameTo(target)) return@withContext false
             audioExts.map { File(folder, "$base.$it") }.filter { it != target }.forEach { it.delete() }
             art?.use { input -> runCatching { artFor(track.urn).outputStream().use { input.copyTo(it) } } }
+            invalidateArtCache(track.urn)
             synchronized(index) {
                 index[track.urn] = track
                 saveIndex()
@@ -781,7 +819,10 @@ actual object Downloads {
             val base = baseName(urn)
             if ((audioExts + "video").map { File(folder, "$base.$it") }.any { it.exists() && !it.delete() }) continue
             if (!OfflineCoverVideos.remove(File(folder, "$base.audio"))) continue
-            if (!Likes.isLiked(urn)) artFor(urn).delete()
+            if (!Likes.isLiked(urn)) {
+                artFor(urn).delete()
+                invalidateArtCache(urn)
+            }
             removed += urn
         }
         withContext(Dispatchers.Main) { removed.forEach { qualityLabels.remove(it) } }

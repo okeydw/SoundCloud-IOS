@@ -526,9 +526,17 @@ object EqLive {
     var params: EqParams = EqParams(false, DoubleArray(EqCurve.BANDS), 0.0)
         private set
 
+    @Volatile
+    var normalizeVolume: Boolean = false
+        private set
+
     fun publish(enabled: Boolean, gains: List<Double>, preamp: Double?) {
         val g = EqCurve.bandGains(gains)
         params = EqParams(enabled, g, EqCurve.resolvePreamp(g, preamp))
+    }
+
+    fun publishNormalize(enabled: Boolean) {
+        normalizeVolume = enabled
     }
 }
 
@@ -552,6 +560,9 @@ class EqDsp {
     private val targetGains = DoubleArray(EqCurve.BANDS)
     private var targetPreamp = 0.0
     private val scratch = DoubleArray(EqCurve.BANDS)
+    private val activeBands = IntArray(EqCurve.BANDS)
+    private var activeBandCount = 0
+    private var ramping = false
     private var rampFrame = 0
     private var rampFrames = 1
     private var preampGain = 1.0
@@ -577,9 +588,21 @@ class EqDsp {
         targetPreamp = p.preamp
         fromPreamp = p.preamp
         for (band in 0 until EqCurve.BANDS) setBand(band, currentGains[band])
+        rebuildActiveBands()
         preampGain = dbToGain(currentPreamp)
         preampTarget = preampGain
         rampFrame = 0
+        ramping = false
+    }
+
+    private fun rebuildActiveBands() {
+        var count = 0
+        for (band in 0 until EqCurve.BANDS) {
+            if (abs(currentGains[band]) >= 0.01 || b0[band] != 1.0 || b1[band] != 0.0 || b2[band] != 0.0 || a1[band] != 0.0 || a2[band] != 0.0) {
+                activeBands[count++] = band
+            }
+        }
+        activeBandCount = count
     }
 
     fun reset() = state.fill(0.0)
@@ -603,10 +626,17 @@ class EqDsp {
             currentGains.copyInto(fromGains)
             fromPreamp = currentPreamp
             rampFrame = 0
+            ramping = true
         }
     }
 
-    private fun curveDiffers(): Boolean = currentPreamp != targetPreamp || !currentGains.contentEquals(targetGains)
+    val isRamping: Boolean get() = (wet > 0.0 && wet < 1.0) || ramping || preampGain != preampTarget
+
+    fun beginBlock() {
+        followParams()
+    }
+
+    fun bypassBuffer(): Boolean = !enabled && bypass && seen === EqLive.params && !ramping
 
     private fun apply(gains: DoubleArray, preamp: Double) {
         for (band in 0 until EqCurve.BANDS) {
@@ -614,6 +644,7 @@ class EqDsp {
             setBand(band, gains[band])
             currentGains[band] = gains[band]
         }
+        rebuildActiveBands()
         currentPreamp = preamp
         preampTarget = dbToGain(preamp)
     }
@@ -625,18 +656,26 @@ class EqDsp {
         if (!enabled && wet < BYPASS_BELOW) {
             if (wet > 0.0) reset()
             wet = 0.0
+        } else if (enabled && 1.0 - wet < BYPASS_BELOW) {
+            wet = 1.0
         }
-        if (curveDiffers()) {
+        if (ramping) {
             rampFrame++
             if (wet == 0.0 || rampFrame >= rampFrames) {
                 apply(targetGains, targetPreamp)
+                ramping = false
             } else if (rampFrame % RAMP_STEP_FRAMES == 0) {
                 val position = rampFrame.toDouble() / rampFrames
                 for (band in 0 until EqCurve.BANDS) scratch[band] = fromGains[band] + (targetGains[band] - fromGains[band]) * position
                 apply(scratch, fromPreamp + (targetPreamp - fromPreamp) * position)
             }
         }
-        if (wet == 0.0) preampGain = preampTarget else preampGain += (preampTarget - preampGain) * smoothing
+        if (wet == 0.0) {
+            preampGain = preampTarget
+        } else {
+            preampGain += (preampTarget - preampGain) * smoothing
+            if (abs(preampTarget - preampGain) < 1e-6) preampGain = preampTarget
+        }
     }
 
     fun process(channel: Int, sample: Double): Double {
@@ -647,18 +686,20 @@ class EqDsp {
         }
         if (wet == 0.0) return sample
         var x = sample * preampGain
-        var at = ch * EqCurve.BANDS * 4
+        val chOffset = ch * EqCurve.BANDS * 4
         val s = state
-        for (band in 0 until EqCurve.BANDS) {
+        for (k in 0 until activeBandCount) {
+            val band = activeBands[k]
+            val at = chOffset + band * 4
             val x1 = s[at]; val x2 = s[at + 1]; val y1 = s[at + 2]; val y2 = s[at + 3]
             val y = b0[band] * x + b1[band] * x1 + b2[band] * x2 - a1[band] * y1 - a2[band] * y2
             if (!y.isFinite()) {
                 clearChannel(ch)
                 return sample.coerceIn(-1.0, 1.0)
             }
-            s[at + 1] = x1; s[at] = x; s[at + 3] = y1; s[at + 2] = y
-            x = y
-            at += 4
+            val cleanY = if (abs(y) < 1e-24) 0.0 else y
+            s[at + 1] = x1; s[at] = x; s[at + 3] = y1; s[at + 2] = cleanY
+            x = cleanY
         }
         val out = sample + (x - sample) * wet
         return if (out > 1.0) 1.0 else if (out < -1.0) -1.0 else out
@@ -676,5 +717,50 @@ class EqDsp {
         const val RAMP_STEP_FRAMES = 32
         const val SMOOTHING_SECONDS = 0.003
         const val BYPASS_BELOW = 1e-4
+    }
+}
+
+internal enum class TapWatchdogAction { NONE, REPLAY, DROP_TAP }
+
+internal class TapWatchdog(
+    private val minAdvanceMs: Long = 1_200L,
+    private val minWallNanos: Long = 1_800_000_000L,
+) {
+    private var lastFrames = 0L
+    private var stallPos: Long? = null
+    private var stallNanos: Long? = null
+    private var retried = false
+
+    val hasRetried: Boolean get() = retried
+
+    fun reset() {
+        stallPos = null
+        stallNanos = null
+    }
+
+    fun check(playing: Boolean, positionMs: Long, processedFrames: Long, nowNanos: Long): TapWatchdogAction {
+        if (!playing) {
+            if (!retried) reset()
+            return TapWatchdogAction.NONE
+        }
+        if (processedFrames != lastFrames) {
+            lastFrames = processedFrames
+            stallPos = positionMs
+            stallNanos = nowNanos
+            retried = false
+            return TapWatchdogAction.NONE
+        }
+        val startPos = stallPos ?: positionMs.also { stallPos = it }
+        val startNanos = stallNanos ?: nowNanos.also { stallNanos = it }
+        val advancedEnough = positionMs - startPos >= minAdvanceMs
+        val timedOut = nowNanos - startNanos >= minWallNanos
+        if (!advancedEnough && !timedOut) return TapWatchdogAction.NONE
+        stallPos = null
+        stallNanos = null
+        if (!retried) {
+            retried = true
+            return TapWatchdogAction.REPLAY
+        }
+        return TapWatchdogAction.DROP_TAP
     }
 }

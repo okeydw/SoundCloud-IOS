@@ -62,12 +62,12 @@ fun Api.initHttp(context: Context) {
 }
 
 fun Api.loadSession(context: Context) {
-    attachStore(AndroidKvStore(context, "scd"))
+    attachStore(KeystoreSessionKvStore(AndroidKvStore(context, "scd")))
     loadSession()
 }
 
 fun Api.storeSession(context: Context, id: String?) {
-    attachStore(AndroidKvStore(context, "scd"))
+    attachStore(KeystoreSessionKvStore(AndroidKvStore(context, "scd")))
     storeSession(id)
 }
 
@@ -122,6 +122,20 @@ class OkHttpEngine : HttpEngine {
                 .connectTimeout(3, TimeUnit.SECONDS)
                 .readTimeout(4, TimeUnit.SECONDS)
                 .callTimeout(5, TimeUnit.SECONDS)
+                .build()
+            HttpProfile.HEALTH -> http.newBuilder()
+                .cache(null)
+                .followRedirects(false)
+                .retryOnConnectionFailure(false)
+                .connectTimeout(3, TimeUnit.SECONDS)
+                .readTimeout(4, TimeUnit.SECONDS)
+                .callTimeout(4, TimeUnit.SECONDS)
+                .build()
+            HttpProfile.IMAGE -> http.newBuilder()
+                .cache(null)
+                .connectTimeout(4, TimeUnit.SECONDS)
+                .readTimeout(10, TimeUnit.SECONDS)
+                .callTimeout(12, TimeUnit.SECONDS)
                 .build()
             HttpProfile.ANON -> http.newBuilder()
                 .cache(null)

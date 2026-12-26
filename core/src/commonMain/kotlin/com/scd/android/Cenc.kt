@@ -44,7 +44,6 @@ object Cenc {
         if (sflags and 2 != 0) throw MediaException("subsample senc не ожидался для этого аудио")
         val count = u32(seg, cs + 12)
         if (count != scount) throw MediaException("senc/trun sample count mismatch")
-        val ivs = Array(count) { seg.copyOfRange(cs + 16 + it * 16, cs + 16 + (it + 1) * 16) }
 
         var mdat: Pair<Int, Int>? = null
         iterBoxes(seg, 0, seg.size) { typ, bo, be -> if (typ == "mdat") mdat = bo to be }
@@ -53,11 +52,17 @@ object Cenc {
         val dataLen = m.second - dataStart
         val out = seg.copyOf()
 
+        val rk = AesCtr.expandKey(key)
+        val counter = IntArray(16)
+        val block = IntArray(16)
+        val ivBuf = ByteArray(16)
         var off = 0
         for (i in 0 until count) {
             val n = sizes[i]
             if (off + n > dataLen) throw MediaException("sample out of mdat")
-            AesCtr.applyKeystream(out, dataStart + off, n, key, ivs[i])
+            val ivPos = cs + 16 + i * 16
+            seg.copyInto(ivBuf, 0, ivPos, ivPos + 16)
+            AesCtr.applyKeystream(out, dataStart + off, n, rk, ivBuf, counter, block)
             off += n
         }
         return out

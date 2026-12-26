@@ -69,6 +69,7 @@ internal suspend fun readWaveformFile(path: String, scan: AudioScan? = null): Li
                 buffer.mDataByteSize = count.value * client.mBytesPerFrame
                 if (ExtAudioFileRead(file, count.ptr, buffers.ptr) != 0) return@memScoped null
                 val frames = count.value.toInt()
+                if (frames == 0) break
                 if (frames !in 1..capacity) return@memScoped null
                 if (scan != null) {
                     for (i in 0 until frames * channels) scan.sample(samples[i].toDouble())
@@ -83,6 +84,7 @@ internal suspend fun readWaveformFile(path: String, scan: AudioScan? = null): Li
                 }
                 position += frames
             }
+            if (position == 0L) return@memScoped null
             val peaks = sums.indices.map { sqrt(sums[it] / counts[it].coerceAtLeast(1)).toFloat() }
             val top = peaks.max().coerceAtLeast(0.001f)
             peaks.map { (it / top).coerceIn(0f, 1f) }

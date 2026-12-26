@@ -20,6 +20,7 @@ object ExternalAccounts {
     const val SPOTIFY = "sp"
     const val YOUTUBE = "yt"
     const val YANDEX = "ym"
+    const val VK = "vk"
     const val SOUNDCLOUD = "sc"
 
     private var sp: SharedPreferences? = null
@@ -30,6 +31,8 @@ object ExternalAccounts {
     var youtube by mutableStateOf<ExtAccount?>(null)
         private set
     var yandex by mutableStateOf<ExtAccount?>(null)
+        private set
+    var vk by mutableStateOf<ExtAccount?>(null)
         private set
     var soundcloud by mutableStateOf<ExtAccount?>(null)
         private set
@@ -54,6 +57,7 @@ object ExternalAccounts {
         spotify = load(SPOTIFY)
         youtube = load(YOUTUBE)
         yandex = load(YANDEX)
+        vk = load(VK)
         soundcloud = load(SOUNDCLOUD)
         spotifyRejectedClient = prefs.getString("sp_rejected", "") ?: ""
     }
@@ -68,6 +72,7 @@ object ExternalAccounts {
             SPOTIFY -> spotify = account
             YOUTUBE -> youtube = account
             YANDEX -> yandex = account
+            VK -> vk = account
             SOUNDCLOUD -> soundcloud = account
         }
         sp?.edit()
@@ -146,6 +151,28 @@ object ExternalAccounts {
         if (account.str("uid") == null) return@withContext false
         val name = account.str("displayName") ?: account.str("login") ?: account.str("fullName") ?: account.str("uid")!!
         store(YANDEX, ExtAccount(name))
+        true
+    }
+
+    suspend fun checkVk(token: String): Boolean? = withContext(Dispatchers.IO) {
+        if (token.isBlank()) return@withContext false
+        val headers = mapOf("User-Agent" to VkSource.USER_AGENT)
+        val res = runCatching {
+            get("${VkSource.API}/users.get?fields=photo_100&v=${VkSource.API_VERSION}", "Bearer ${token.trim()}", headers)
+        }.getOrElse {
+            Logs.add("import", "vk profile: ${it.javaClass.simpleName}")
+            return@withContext null
+        } ?: return@withContext false
+        val err = res["error"] as? JsonObject
+        if (err != null) {
+            val code = (err["error_code"] as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull?.toIntOrNull()
+            return@withContext if (code in setOf(5, 15, 25, 27, 28, 1117)) false else null
+        }
+        val user = (res["response"] as? JsonArray)?.firstOrNull() as? JsonObject ?: return@withContext false
+        val name = listOfNotNull(user.str("first_name"), user.str("last_name"))
+            .joinToString(" ")
+            .ifBlank { user.str("id") ?: return@withContext false }
+        store(VK, ExtAccount(name, user.str("photo_100")))
         true
     }
 }

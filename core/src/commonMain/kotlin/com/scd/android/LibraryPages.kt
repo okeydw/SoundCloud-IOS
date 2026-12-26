@@ -13,7 +13,7 @@ internal object LibraryPages {
     var store: KvStore? = null
     private val lock = Any()
 
-    fun clear() = locked(lock) { store?.edit()?.clear()?.apply(); Unit }
+    fun clear() = locked(lock) { store?.edit()?.clear()?.apply(); CoreGateway.clearPages(); Unit }
 
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -23,14 +23,27 @@ internal object LibraryPages {
         if (session == null || session != Api.sessionId) return@withContext
         val payload = json.encodeToString(Page.serializer(), Page(tracks, more))
         locked(lock) {
-            if (session == Api.sessionId) store?.edit()?.putString(key(kind, page), payload)?.apply()
+            if (session == Api.sessionId) {
+                store?.edit()?.putString(key(kind, page), payload)?.apply()
+                CoreGateway.page("write", key(kind, page), session, payload)
+            }
         }
         Unit
     }
 
     suspend fun read(kind: ListKind, page: Int): Page? = withContext(IoDispatcher) {
         val session = Api.sessionId ?: return@withContext null
-        val text = store?.getString(key(kind, page), null) ?: return@withContext null
-        runCatching { json.decodeFromString(Page.serializer(), text) }.getOrNull()?.takeIf { session == Api.sessionId }
+        locked(lock) {
+            if (session != Api.sessionId) return@locked null
+            val name = key(kind, page)
+            val legacy = store?.getString(name, null)
+            val oldPage = legacy?.let { runCatching { json.decodeFromString(Page.serializer(), it) }.getOrNull() }
+            val cached = CoreGateway.page("read", name, session)
+            val cachedPage = cached?.let { runCatching { json.decodeFromString(Page.serializer(), it) }.getOrNull() }
+            if (oldPage != null) {
+                if (oldPage != cachedPage) CoreGateway.page("write", name, session, legacy)
+                oldPage
+            } else cachedPage
+        }?.takeIf { session == Api.sessionId }
     }
 }

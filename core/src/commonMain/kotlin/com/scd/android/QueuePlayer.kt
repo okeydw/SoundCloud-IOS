@@ -49,6 +49,16 @@ interface QueuePlayer {
 
 val QueuePlayer.currentTrack: Track? get() = currentIndex.takeIf { it in 0 until itemCount }?.let { trackAt(it) }
 
+internal fun resolvePlaybackUiPlaying(
+    avPlaying: Boolean,
+    avWaiting: Boolean,
+    wantPlay: Boolean,
+    interrupted: Boolean,
+    seeking: Boolean,
+    hasActiveItem: Boolean,
+    failed: Boolean,
+): Boolean = avPlaying || ((seeking || avWaiting) && wantPlay && !interrupted && hasActiveItem && !failed)
+
 object PlayerHub {
     var player by mutableStateOf<QueuePlayer?>(null)
 }

@@ -800,6 +800,7 @@
     <string name="remove_album">Retirer l’album enregistré</string>
     <string name="sleep_custom_minutes">Minutes (1–1440)</string>
     <string name="sleep_custom_start">Démarrer</string>
+    <string name="ios_car_shortcut">Sous iOS 17 ou version ultérieure, crée une automatisation Bluetooth pour ton appareil dans Raccourcis. Choisis l’exécution immédiate et ajoute l’action SoundCloud Auto.</string>
     <string name="ios_car_automation">Pour lancer l’application fermée, créez une automatisation Bluetooth dans Raccourcis pour votre appareil. Choisissez « Exécuter immédiatement » et l’action « Ouvrir l’app » pour SoundCloud.</string>
     <string name="video_artwork">Vidéo à la place de la pochette</string>
     <string name="image_eyedropper">Choisir une couleur dans une image</string>
@@ -849,4 +850,23 @@
     <string name="quality_uq_label">Maximale · UQ</string>
     <string name="playlist_pinned">Épinglée</string>
     <string name="presence_summary">Afficher le morceau dans le statut Discord</string>
+    <string name="recap_title">Ta rétrospective %1$d</string>
+    <string name="recap_intro">Ton année en musique</string>
+    <string name="recap_minutes">Minutes de musique</string>
+    <string name="recap_days">En continu · %1$d j</string>
+    <string name="recap_artist">Ton artiste phare</string>
+    <string name="recap_night">Oiseau de nuit</string>
+    <string name="recap_morning">Lève-tôt</string>
+    <string name="recap_day">En journée</string>
+    <string name="recap_evening">En soirée</string>
+    <string name="recap_share">%1$d%% de tes écoutes</string>
+    <string name="recap_peak">Jour préféré · %1$s    Heure de pointe · %2$d h</string>
+    <string name="recap_outro">À bientôt en %1$d</string>
+    <string name="recap_again">Recommencer</string>
+    <string name="recap_empty">Encore quelques écoutes pour débloquer ta rétrospective</string>
+    <string name="recap_next">Suivant</string>
+    <string name="recap_gift">Offrir Star</string>
+    <string name="recap_get_star">Obtenir Star</string>
+    <string name="keep_player_awake">Garder l’écran allumé</string>
+    <string name="keep_player_awake_hint">Lorsque le lecteur est ouvert en plein écran</string>
 </resources>

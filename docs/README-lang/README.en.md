@@ -1,6 +1,6 @@
 <p align="center">
 <a href="../../README.md"><img src="https://img.shields.io/badge/RU-777777?style=flat-square" alt="Русский"/></a>
-<a href="README.en.md"><img src="https://img.shields.io/badge/EN-0048FF?style=flat-square" alt="English"/></a>
+<a href="README.en.md"><img src="https://img.shields.io/badge/EN-FF5500?style=flat-square" alt="English"/></a>
 <a href="README.be.md"><img src="https://img.shields.io/badge/BE-777777?style=flat-square" alt="Беларуская"/></a>
 <a href="README.zh.md"><img src="https://img.shields.io/badge/ZH-777777?style=flat-square" alt="中文"/></a>
 <a href="README.de.md"><img src="https://img.shields.io/badge/DE-777777?style=flat-square" alt="Deutsch"/></a>
@@ -26,23 +26,61 @@ No ads · No captcha · No censorship
 
 <p align="center">
 <a href="https://github.com/okeydw/SoundCloud-iOS/releases/latest">
-<img src="https://img.shields.io/github/v/release/okeydw/SoundCloud-iOS?style=for-the-badge&logo=github&color=0048FF&label=VERSION" alt="Version"/>
+<img src="https://img.shields.io/github/v/release/okeydw/SoundCloud-iOS?style=for-the-badge&logo=github&color=FF5500&label=VERSION" alt="Version"/>
 </a>
 
 <a href="https://github.com/okeydw/SoundCloud-iOS/releases">
-<img src="https://img.shields.io/github/downloads/okeydw/SoundCloud-iOS/total?style=for-the-badge&logo=github&color=0048FF&label=Downloads" alt="Downloads"/>
+<img src="https://img.shields.io/github/downloads/okeydw/SoundCloud-iOS/total?style=for-the-badge&logo=github&color=FF5500&label=Downloads" alt="Downloads"/>
 </a>
 
 <a href="../../LICENSE">
-<img src="https://img.shields.io/badge/License-MIT-0048FF?style=for-the-badge" alt="License"/>
+<img src="https://img.shields.io/badge/License-MIT-FF5500?style=for-the-badge" alt="License"/>
 </a>
 </p>
 
 <p align="center">
 <a href="https://github.com/okeydw/SoundCloud-iOS/releases/latest">
-<img src="https://img.shields.io/badge/Download_IPA-0048FF?style=for-the-badge&logo=apple&logoColor=white" alt="Download IPA"/>
+<img src="https://img.shields.io/badge/Download_IPA-FF5500?style=for-the-badge&logo=apple&logoColor=white" alt="Download IPA"/>
 </a>
 </p>
+
+![SoundCloud iOS · iPhone / iPad](https://raw.githubusercontent.com/okeydw/SoundCloud-IOS/dd7729bbb935a6129ee670608a90d8f8362b72ef/archive/overview/poster-en.webp)
+
+## More screens
+
+<table>
+<tr>
+<td width="50%"><a href="https://raw.githubusercontent.com/okeydw/SoundCloud-IOS/dd7729bbb935a6129ee670608a90d8f8362b72ef/archive/full/player.png"><img src="https://raw.githubusercontent.com/okeydw/SoundCloud-IOS/dd7729bbb935a6129ee670608a90d8f8362b72ef/archive/overview/player.webp" width="100%" alt="Player" /></a><br><strong>Player</strong></td>
+<td width="50%"><a href="https://raw.githubusercontent.com/okeydw/SoundCloud-IOS/dd7729bbb935a6129ee670608a90d8f8362b72ef/archive/full/wave.png"><img src="https://raw.githubusercontent.com/okeydw/SoundCloud-IOS/dd7729bbb935a6129ee670608a90d8f8362b72ef/archive/overview/wave.webp" width="100%" alt="Live Wave" /></a><br><strong>Live Wave</strong></td>
+</tr>
+<tr>
+<td width="50%"><a href="https://raw.githubusercontent.com/okeydw/SoundCloud-IOS/dd7729bbb935a6129ee670608a90d8f8362b72ef/archive/full/search.png"><img src="https://raw.githubusercontent.com/okeydw/SoundCloud-IOS/dd7729bbb935a6129ee670608a90d8f8362b72ef/archive/overview/discovery.webp" width="100%" alt="Browse and search" /></a><br><strong>Browse and search</strong></td>
+<td width="50%"><a href="https://raw.githubusercontent.com/okeydw/SoundCloud-IOS/dd7729bbb935a6129ee670608a90d8f8362b72ef/archive/full/playlists.png"><img src="https://raw.githubusercontent.com/okeydw/SoundCloud-IOS/dd7729bbb935a6129ee670608a90d8f8362b72ef/archive/overview/library.webp" width="100%" alt="Playlists and mini player" /></a><br><strong>Playlists and mini player</strong></td>
+</tr>
+<tr>
+<td width="50%"><a href="https://raw.githubusercontent.com/okeydw/SoundCloud-IOS/dd7729bbb935a6129ee670608a90d8f8362b72ef/archive/full/settings.png"><img src="https://raw.githubusercontent.com/okeydw/SoundCloud-IOS/dd7729bbb935a6129ee670608a90d8f8362b72ef/archive/overview/settings.webp" width="100%" alt="Appearance" /></a><br><strong>Appearance</strong></td>
+<td width="50%"><a href="https://raw.githubusercontent.com/okeydw/SoundCloud-IOS/dd7729bbb935a6129ee670608a90d8f8362b72ef/archive/full/equalizer.png"><img src="https://raw.githubusercontent.com/okeydw/SoundCloud-IOS/dd7729bbb935a6129ee670608a90d8f8362b72ef/archive/overview/equalizer.webp" width="100%" alt="Equalizer" /></a><br><strong>Equalizer</strong></td>
+</tr>
+</table>
+
+> Background, accent and text colors can be changed with an RGB palette. You can also add a background image and effects.
+
+<details>
+<summary>Original screenshots</summary>
+
+<p align="center">
+<img src="https://raw.githubusercontent.com/okeydw/SoundCloud-IOS/dd7729bbb935a6129ee670608a90d8f8362b72ef/archive/full/wave.png" width="24%" />
+<img src="https://raw.githubusercontent.com/okeydw/SoundCloud-IOS/dd7729bbb935a6129ee670608a90d8f8362b72ef/archive/full/player.png" width="24%" />
+<img src="https://raw.githubusercontent.com/okeydw/SoundCloud-IOS/dd7729bbb935a6129ee670608a90d8f8362b72ef/archive/full/search.png" width="24%" />
+<img src="https://raw.githubusercontent.com/okeydw/SoundCloud-IOS/dd7729bbb935a6129ee670608a90d8f8362b72ef/archive/full/suggestions.png" width="24%" />
+</p>
+<p align="center">
+<img src="https://raw.githubusercontent.com/okeydw/SoundCloud-IOS/dd7729bbb935a6129ee670608a90d8f8362b72ef/archive/full/library.png" width="24%" />
+<img src="https://raw.githubusercontent.com/okeydw/SoundCloud-IOS/dd7729bbb935a6129ee670608a90d8f8362b72ef/archive/full/playlists.png" width="24%" />
+<img src="https://raw.githubusercontent.com/okeydw/SoundCloud-IOS/dd7729bbb935a6129ee670608a90d8f8362b72ef/archive/full/settings.png" width="24%" />
+</p>
+
+</details>
 
 ---
 
@@ -78,24 +116,6 @@ Next comes sign-in, either through SoundCloud or with a QR code from the Desktop
 1. **QR from desktop (recommended).** In [SoundCloud-Desktop](https://github.com/zxcloli666/SoundCloud-Desktop) open Settings -> Account -> Transfer session to another device, then scan the QR code.
 2. **QR from phone.** On the sign-in screen tap "Show QR to sign in" and scan it where you are already signed in.
 3. **Through the browser.** The "Sign in with browser" button opens the regular SoundCloud sign-in. This session may drop if you sign in somewhere else later.
-
----
-
-## Screenshots
-
-> Background, accent and text colors can be changed with an RGB palette. You can also add a background image and effects.
-
-<p align="center">
-<img src="../screenshots/full/wave.png" width="24%" />
-<img src="../screenshots/full/player.png" width="24%" />
-<img src="../screenshots/full/search.png" width="24%" />
-<img src="../screenshots/full/suggestions.png" width="24%" />
-</p>
-<p align="center">
-<img src="../screenshots/full/library.png" width="24%" />
-<img src="../screenshots/full/playlists.png" width="24%" />
-<img src="../screenshots/full/settings.png" width="24%" />
-</p>
 
 ---
 
@@ -176,15 +196,22 @@ open SoundCloud.xcodeproj                                         # the Kotlin f
 
 | Domain | Purpose |
 |---|---|
-| `api.scnative.space`, `api-star.scnative.space` | API |
-| `stream.scnative.space`, `stream-star.scnative.space` | audio |
-| `storage.scnative.space`, `storage-star.scnative.space`, `s3.scnative.space` | track storage |
-| `images.scnative.space` | covers |
-| `pay.scnative.space` | STAR payment |
-| `health.scnative.space` | connection check |
-| `call-*.scnative.space` | "User network" |
-| `*.relay.scnative.space` | backup routes |
+| `api.scnative.dev`, `api-star.scnative.dev` | API |
+| `auth.scnative.dev` | Authentication and extended access |
+| `stream.scnative.dev`, `stream-star.scnative.dev` | audio |
+| `storage.scnative.dev`, `storage-star.scnative.dev` | track storage |
+| `images.scnative.dev` | covers |
+| `pay.scnative.dev` | STAR payment |
+| `health.scnative.dev` | connection check |
+| `call-1.scnative.dev`, `call-2.scnative.dev` | "User network" |
+| `*.r1.relay.scnative.dev` … `*.r4.relay.scnative.dev`, `p1.pro.scnative.dev`, `p2.pro.scnative.dev` | backup routes |
 | `soundcloud.com`, `api-v2.soundcloud.com`, `*.sndcdn.com` | direct track download from SoundCloud |
+
+**Rust crates**
+
+`sc-api` sends API requests, `sc-net` selects a relay, and `sc-store` stores pages of likes and listening history on the device.
+
+At build time, Cargo fetches source code from [SoundCloud Core](https://github.com/zxcloli666/SoundCloud-Core/tree/0e51d4fa6d555e70d5497a84f054d437f0be0984), reads the dependency index at `index.crates.io` and downloads archives from `static.crates.io`.
 
 QR sign-in protocol: [qr-link-protocol.md](https://github.com/zxcloli666/SoundCloud-Desktop/blob/main/docs/qr-link-protocol.md) in the desktop repository.
 
@@ -209,7 +236,7 @@ _SoundCloud is a trademark of SoundCloud Ltd. This app is not affiliated with So
 
 <p align="center">
 <a href="https://github.com/okeydw/SoundCloud-iOS/releases/latest">
-<img src="https://img.shields.io/badge/Download_SoundCloud_iOS-0048FF?style=for-the-badge&logo=apple&logoColor=white" alt="Download SoundCloud iOS"/>
+<img src="https://img.shields.io/badge/Download_SoundCloud_iOS-FF5500?style=for-the-badge&logo=apple&logoColor=white" alt="Download SoundCloud iOS"/>
 </a>
 </p>
 

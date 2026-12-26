@@ -7,11 +7,15 @@ import kotlinx.io.readByteArray
 
 internal object MobileGateway {
     private val cleanup = CoroutineScope(SupervisorJob() + IoDispatcher)
-    class Wire(private val check: () -> Unit = {}) : RelayWire {
+    class Wire(
+        private val check: () -> Unit = {},
+        private val profile: HttpProfile = HttpProfile.GATEWAY,
+        private val cancelled: () -> Boolean = { false },
+    ) : RelayWire {
         override fun send(method: String, url: String, body: ByteArray?, json: Boolean): RelayReply {
             check()
             val req = HttpRequest(url, method, body = body?.let { HttpBody(it, if (json) "application/json" else "application/octet-stream") },
-                profile = HttpProfile.GATEWAY, forceNetwork = true)
+                profile = profile, forceNetwork = true, cancelCheck = cancelled)
             return Http.engine.stream(req) { stream ->
                 val buf = ByteArray(8192)
                 val bytes = Buffer()
@@ -30,7 +34,7 @@ internal object MobileGateway {
         }
     }
 
-    fun route(req: HttpRequest): String? = Endpoints.relayMode.takeIf {
+    fun route(req: HttpRequest): String? = Endpoints.activeNode.takeIf {
         it in ProRelay.nodes && !req.cacheOnly && ProRelay.target(req.url) != null
     }
 
@@ -65,7 +69,9 @@ internal object MobileGateway {
 
     suspend fun execute(node: String, req: HttpRequest): HttpResponse = withContext(IoDispatcher) {
         val job = coroutineContext.job
-        val wire = Wire { job.ensureActive() }
+        val wireProfile = if (req.profile == HttpProfile.HEALTH) HttpProfile.HEALTH else HttpProfile.GATEWAY
+        val wire = Wire(check = { job.ensureActive() }, profile = wireProfile, cancelled = { !job.isActive })
+        val transfer = coroutineContext[AudioTransfer]
         var next = req
         repeat(11) {
             val answer = open(node, next, wire)
@@ -73,7 +79,11 @@ internal object MobileGateway {
                 val redirected = redirect(next, answer)
                 if (redirected == null) {
                     val bytes = Buffer()
-                    if (!req.discardBody) while (true) bytes.write(answer.next() ?: break)
+                    if (!req.discardBody) while (true) {
+                        val part = answer.next() ?: break
+                        bytes.write(part)
+                        if (answer.status in 200..299 && part.isNotEmpty()) transfer?.advanced()
+                    }
                     return@withContext HttpResponse(answer.status, answer.headers.associate { it.first.lowercase() to it.second }, bytes.readByteArray(), next.url)
                 }
                 next = redirected

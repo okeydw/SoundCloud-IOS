@@ -1,8 +1,6 @@
 package com.scd.android
 
 import com.scd.android.res.*
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
@@ -12,7 +10,10 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -20,15 +21,19 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.TextStyle
-import org.jetbrains.compose.resources.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import org.jetbrains.compose.resources.Font
+import org.jetbrains.compose.resources.StringResource
 
 object Fonts {
-    var inter by androidx.compose.runtime.mutableStateOf<FontFamily>(FontFamily.Default)
-    var mono by androidx.compose.runtime.mutableStateOf<FontFamily>(FontFamily.Monospace)
+    var inter by mutableStateOf<FontFamily>(FontFamily.Default)
+    var mono by mutableStateOf<FontFamily>(FontFamily.Monospace)
+    var nickFonts by mutableStateOf<Map<String, FontFamily>>(emptyMap())
+
+    fun nick(id: String?): FontFamily? = id?.let { nickFonts[it] }
 }
 
 val Inter: FontFamily get() = ThemeFonts.family ?: Fonts.inter
@@ -37,22 +42,81 @@ val Mono: FontFamily get() = Fonts.mono
 
 @Composable
 private fun LoadFonts() {
-    val inter = FontFamily(
-    Font(Res.font.inter_regular, FontWeight.Normal),
-    Font(Res.font.inter_medium, FontWeight.Medium),
-    Font(Res.font.inter_semibold, FontWeight.SemiBold),
-    Font(Res.font.inter_extrabold, FontWeight.ExtraBold),
-    Font(Res.font.inter_black, FontWeight.Black),
-)
-
-    val mono = FontFamily(Font(Res.font.jetbrains_mono_medium, FontWeight.Medium))
+    val interRegular = Font(Res.font.inter_regular, FontWeight.Normal)
+    val interMedium = Font(Res.font.inter_medium, FontWeight.Medium)
+    val interSemiBold = Font(Res.font.inter_semibold, FontWeight.SemiBold)
+    val interExtraBold = Font(Res.font.inter_extrabold, FontWeight.ExtraBold)
+    val interBlack = Font(Res.font.inter_black, FontWeight.Black)
+    val monoFont = Font(Res.font.jetbrains_mono_medium, FontWeight.Medium)
+    val unifraktur = Font(Res.font.nick_unifraktur, FontWeight.Normal)
+    val rubikGlitch = Font(Res.font.nick_rubik_glitch, FontWeight.Normal)
+    val rubikWet = Font(Res.font.nick_rubik_wet, FontWeight.Normal)
+    val pressStart = Font(Res.font.nick_press_start, FontWeight.Normal)
+    val ruslan = Font(Res.font.nick_ruslan, FontWeight.Normal)
+    val syne = Font(Res.font.nick_syne, FontWeight.Bold)
+    val syncopate = Font(Res.font.nick_syncopate, FontWeight.Bold)
+    val spaceGrotesk = Font(Res.font.nick_space_grotesk, FontWeight.SemiBold)
+    val caveat = Font(Res.font.nick_caveat, FontWeight.SemiBold)
+    val comforter = Font(Res.font.nick_comforter, FontWeight.Normal)
+    val inter = androidx.compose.runtime.remember(interRegular, interMedium, interSemiBold, interExtraBold, interBlack) {
+        FontFamily(interRegular, interMedium, interSemiBold, interExtraBold, interBlack)
+    }
+    val mono = androidx.compose.runtime.remember(monoFont) { FontFamily(monoFont) }
+    val nickMap = androidx.compose.runtime.remember(
+        unifraktur, rubikGlitch, rubikWet, pressStart, ruslan, syne, syncopate, spaceGrotesk, caveat, comforter,
+    ) {
+        mapOf(
+            "unifraktur" to FontFamily(unifraktur),
+            "rubik-glitch" to FontFamily(rubikGlitch),
+            "rubik-wet" to FontFamily(rubikWet),
+            "press-start" to FontFamily(pressStart),
+            "ruslan" to FontFamily(ruslan),
+            "syne" to FontFamily(syne),
+            "syncopate" to FontFamily(syncopate),
+            "space-grotesk" to FontFamily(spaceGrotesk),
+            "caveat" to FontFamily(caveat),
+            "comforter" to FontFamily(comforter),
+        )
+    }
     androidx.compose.runtime.SideEffect {
         Fonts.inter = inter
         Fonts.mono = mono
+        Fonts.nickFonts = nickMap
     }
 }
 
 val EaseApple = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
+val EaseSnap = CubicBezierEasing(0.2f, 0.9f, 0.3f, 1f)
+
+@Immutable
+data class DesktopThemePreset(
+    val id: String,
+    val nameRes: StringResource,
+    val dark: Boolean,
+    val accentHex: String,
+    val bgHex: String,
+    val bgOverride: Boolean = true,
+    val secondaryGlowHex: String? = null,
+) {
+    val accentArgb: Int get() = parseHexColor(accentHex) ?: AccentPalette.DEFAULT
+    val bgArgb: Int get() = if (bgOverride) (parseHexColor(bgHex) ?: 0) else 0
+    val previewBgArgb: Int get() = parseHexColor(bgHex) ?: 0xFF08080A.toInt()
+    val secondaryGlowArgb: Int? get() = secondaryGlowHex?.let(::parseHexColor)
+}
+
+object DesktopThemePresets {
+    val all = listOf(
+        DesktopThemePreset("default", Res.string.desktop_theme_default, dark = true, accentHex = "#FF5500", bgHex = "#08080A", bgOverride = false),
+        DesktopThemePreset("midnight", Res.string.desktop_theme_midnight, dark = true, accentHex = "#7AA2FF", bgHex = "#070A12"),
+        DesktopThemePreset("night-flight", Res.string.desktop_theme_night_flight, dark = true, accentHex = "#FF5500", bgHex = "#07060B", secondaryGlowHex = "#6B3FA0"),
+        DesktopThemePreset("carbon", Res.string.desktop_theme_carbon, dark = true, accentHex = "#F2F2F2", bgHex = "#0C0C0C"),
+        DesktopThemePreset("sugar-cloud", Res.string.desktop_theme_sugar_cloud, dark = true, accentHex = "#FF85C2", bgHex = "#160C22", secondaryGlowHex = "#5B3FA8"),
+        DesktopThemePreset("bonbon", Res.string.desktop_theme_bonbon, dark = false, accentHex = "#C0256A", bgHex = "#FFF7FB", secondaryGlowHex = "#8CC8FF"),
+    )
+
+    fun find(id: String?): DesktopThemePreset? =
+        if (id.isNullOrBlank()) null else all.firstOrNull { it.id == id }
+}
 
 @Immutable
 data class GlassPalette(
@@ -99,6 +163,8 @@ fun glassPalette(
     accent2: Color? = null,
     textColor: Color? = null,
     bgColors: List<Color>? = null,
+    sheenEnabled: Boolean = true,
+    glowEnabled: Boolean = true,
 ): GlassPalette {
     val hover = lerp(accent, Color.White, 0.08f)
     val second = accent2 ?: accent
@@ -110,37 +176,37 @@ fun glassPalette(
             text = Color.White.copy(alpha = 0.92f),
             text2 = Color.White.copy(alpha = 0.55f),
             text3 = Color.White.copy(alpha = 0.25f),
-            fillTop = Color.White.copy(alpha = 0.075f),
-            fillMid = Color.White.copy(alpha = 0.025f),
-            fillBottom = Color.White.copy(alpha = 0.045f),
-            border = Color.White.copy(alpha = 0.10f),
-            borderHi = Color.White.copy(alpha = 0.14f),
-            sheen = Color.White.copy(alpha = 0.35f),
-            scrim = Color(0xD116161A),
+            fillTop = Color.White.copy(alpha = 0.055f),
+            fillMid = Color.White.copy(alpha = 0.02f),
+            fillBottom = Color.White.copy(alpha = 0.035f),
+            border = Color.White.copy(alpha = 0.075f),
+            borderHi = Color.White.copy(alpha = 0.13f),
+            sheen = if (sheenEnabled) Color.White.copy(alpha = 0.22f) else Color.Transparent,
+            scrim = Color(0xDC141418),
             accent = accent,
             accentHover = hover,
-            glow = accent.copy(alpha = 0.20f),
-            glowStrong = accent.copy(alpha = 0.42f),
+            glow = if (glowEnabled) accent.copy(alpha = 0.22f) else Color.Transparent,
+            glowStrong = if (glowEnabled) accent.copy(alpha = 0.40f) else accent.copy(alpha = 0.16f),
             onAccent = onAccent,
         )
     } else {
         GlassPalette(
             dark = false,
-            bg = Color(0xFFE3E5EE),
-            text = Color(0xF00D0F18),
-            text2 = Color(0x990D0F18),
-            text3 = Color(0x520D0F18),
-            fillTop = Color.White.copy(alpha = 0.62f),
-            fillMid = Color.White.copy(alpha = 0.38f),
-            fillBottom = Color.White.copy(alpha = 0.50f),
-            border = Color(0xFF0D0F18).copy(alpha = 0.08f),
-            borderHi = Color(0xFF0D0F18).copy(alpha = 0.12f),
-            sheen = Color.White.copy(alpha = 0.85f),
-            scrim = Color(0xF2EDEEF4),
+            bg = Color(0xFFF5F5F7),
+            text = Color(0xEB16141C),
+            text2 = Color(0x9416141C),
+            text3 = Color(0x6616141C),
+            fillTop = Color.White.copy(alpha = 0.72f),
+            fillMid = Color.White.copy(alpha = 0.48f),
+            fillBottom = Color.White.copy(alpha = 0.60f),
+            border = Color(0xFF16141C).copy(alpha = 0.08f),
+            borderHi = Color(0xFF16141C).copy(alpha = 0.13f),
+            sheen = if (sheenEnabled) Color.White.copy(alpha = 0.85f) else Color.Transparent,
+            scrim = Color(0xF2F8F8FA),
             accent = accent,
             accentHover = hover,
-            glow = accent.copy(alpha = 0.16f),
-            glowStrong = accent.copy(alpha = 0.30f),
+            glow = if (glowEnabled) accent.copy(alpha = 0.13f) else Color.Transparent,
+            glowStrong = if (glowEnabled) accent.copy(alpha = 0.24f) else accent.copy(alpha = 0.12f),
             onAccent = onAccent,
         )
     }
@@ -157,21 +223,105 @@ fun glassPalette(
 enum class FxMode(val key: String) { Max("max"), Balance("balance"), Light("light"), Off("off") }
 
 @Immutable
-data class Fx(val mode: FxMode) {
-    val blur: Boolean get() = mode != FxMode.Light && mode != FxMode.Off && BlurSupport.available
-    val blurScale: Float get() = if (mode == FxMode.Max) 1f else 0.5f
-    val orbs: Int get() = when (mode) {
+data class Fx(
+    val mode: FxMode,
+    val custom: Boolean = false,
+    val blur: Boolean,
+    val blurScale: Float,
+    val orbs: Int,
+    val drift: Boolean,
+    val twinkle: Boolean,
+    val pulse: Boolean,
+    val reflection: Boolean,
+    val idle: Boolean,
+    val stars: Boolean,
+    val glow: Boolean = true,
+    val sheen: Boolean = true,
+    val dockSpin: Boolean = false,
+    val profileRingSpin: Boolean = true,
+    val motion: Boolean = true,
+    val ambientLoops: Boolean = true,
+) {
+    constructor(mode: FxMode) : this(
+        mode = mode,
+        custom = false,
+        blur = mode == FxMode.Max && BlurSupport.available,
+        blurScale = if (mode == FxMode.Max) 1f else 0.5f,
+        orbs = when (mode) {
+            FxMode.Max -> 3
+            FxMode.Balance -> 2
+            FxMode.Light -> 2
+            FxMode.Off -> 0
+        },
+        drift = mode != FxMode.Light && mode != FxMode.Off,
+        twinkle = mode == FxMode.Max,
+        pulse = mode == FxMode.Max,
+        reflection = mode != FxMode.Off,
+        idle = mode != FxMode.Light && mode != FxMode.Off,
+        stars = mode != FxMode.Off,
+        glow = mode != FxMode.Off,
+        sheen = mode != FxMode.Off,
+        dockSpin = false,
+        profileRingSpin = mode == FxMode.Max || mode == FxMode.Balance,
+        motion = mode != FxMode.Off,
+        ambientLoops = mode == FxMode.Max || mode == FxMode.Balance,
+    )
+}
+
+fun fxForPreset(mode: FxMode, blurSupported: Boolean): Fx = Fx(
+    mode = mode,
+    custom = false,
+    blur = mode == FxMode.Max && blurSupported,
+    blurScale = when (mode) {
+        FxMode.Max -> 1f
+        FxMode.Balance -> 0.5f
+        FxMode.Light -> 0.5f
+        FxMode.Off -> 0.25f
+    },
+    orbs = when (mode) {
         FxMode.Max -> 3
         FxMode.Balance -> 2
         FxMode.Light -> 2
         FxMode.Off -> 0
-    }
-    val drift: Boolean get() = mode != FxMode.Light && mode != FxMode.Off
-    val twinkle: Boolean get() = mode == FxMode.Max
-    val pulse: Boolean get() = mode == FxMode.Max
-    val reflection: Boolean get() = mode != FxMode.Off
-    val idle: Boolean get() = mode != FxMode.Light && mode != FxMode.Off
-    val stars: Boolean get() = mode != FxMode.Off
+    },
+    drift = mode != FxMode.Light && mode != FxMode.Off,
+    twinkle = mode == FxMode.Max,
+    pulse = mode == FxMode.Max,
+    reflection = mode != FxMode.Off,
+    idle = mode != FxMode.Light && mode != FxMode.Off,
+    stars = mode != FxMode.Off,
+    glow = mode != FxMode.Off,
+    sheen = mode != FxMode.Off,
+    dockSpin = false,
+    profileRingSpin = mode == FxMode.Max || mode == FxMode.Balance,
+    motion = mode != FxMode.Off,
+    ambientLoops = mode == FxMode.Max || mode == FxMode.Balance,
+)
+
+fun resolveFx(context: PlatformContext): Fx {
+    if (BatterySaver.active) return fxForPreset(FxMode.Off, blurSupported = false)
+    val blurSupported = BlurSupport.available
+    val mode = resolveFxMode(context)
+    if (!Prefs.fxCustom) return fxForPreset(mode, blurSupported)
+    return Fx(
+        mode = mode,
+        custom = true,
+        blur = Prefs.fxBlur && blurSupported,
+        blurScale = Prefs.fxBlurStrength.coerceIn(0.25f, 1.5f),
+        orbs = Prefs.fxOrbs.coerceIn(0, 3),
+        drift = Prefs.fxDrift,
+        twinkle = Prefs.fxTwinkle,
+        pulse = Prefs.fxPulse,
+        reflection = Prefs.fxReflection,
+        idle = Prefs.fxIdle,
+        stars = Prefs.fxStars,
+        glow = Prefs.fxGlow,
+        sheen = Prefs.fxSheen,
+        dockSpin = Prefs.fxDockSpin,
+        profileRingSpin = Prefs.fxProfileRingSpin,
+        motion = Prefs.fxMotion,
+        ambientLoops = Prefs.fxAmbientLoops,
+    )
 }
 
 fun defaultFxMode(context: PlatformContext): FxMode {
@@ -183,7 +333,7 @@ fun resolveFxMode(context: PlatformContext): FxMode =
     FxMode.entries.firstOrNull { it.key == Prefs.effects } ?: defaultFxMode(context)
 
 val LocalGlass = staticCompositionLocalOf { glassPalette(true, Color(0xFFFF5500)) }
-val LocalFx = staticCompositionLocalOf { Fx(FxMode.Light) }
+val LocalFx = staticCompositionLocalOf { fxForPreset(FxMode.Light, blurSupported = false) }
 
 @Composable
 fun glassIsDark(): Boolean = when (Prefs.theme) {
@@ -211,14 +361,14 @@ private fun Typography.inter(): Typography = copy(
 )
 
 object GlassType {
-    val hero get() = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Black, fontSize = 32.sp, lineHeight = 34.sp, letterSpacing = (-0.045).em)
-    val title get() = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Black, fontSize = 27.sp, lineHeight = 30.sp, letterSpacing = (-0.035).em)
-    val section get() = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Black, fontSize = 20.sp, lineHeight = 24.sp, letterSpacing = (-0.03).em)
-    val rowTitle get() = TextStyle(fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, lineHeight = 19.sp, letterSpacing = (-0.01).em)
-    val body get() = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Normal, fontSize = 14.sp, lineHeight = 19.sp)
-    val small get() = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Medium, fontSize = 12.5.sp, lineHeight = 16.sp)
-    val eyebrow get() = TextStyle(fontFamily = Inter, fontWeight = FontWeight.ExtraBold, fontSize = 10.5.sp, letterSpacing = 0.22.em)
-    val mono get() = TextStyle(fontFamily = Mono, fontWeight = FontWeight.Medium, fontSize = 11.5.sp, letterSpacing = 0.02.em)
+    val hero: TextStyle get() = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Black, fontSize = 32.sp, lineHeight = 34.sp, letterSpacing = (-0.045).em)
+    val title: TextStyle get() = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Black, fontSize = 27.sp, lineHeight = 30.sp, letterSpacing = (-0.035).em)
+    val section: TextStyle get() = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Black, fontSize = 20.sp, lineHeight = 24.sp, letterSpacing = (-0.03).em)
+    val rowTitle: TextStyle get() = TextStyle(fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, lineHeight = 19.sp, letterSpacing = (-0.01).em)
+    val body: TextStyle get() = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Normal, fontSize = 14.sp, lineHeight = 19.sp)
+    val small: TextStyle get() = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Medium, fontSize = 12.5.sp, lineHeight = 16.sp)
+    val eyebrow: TextStyle get() = TextStyle(fontFamily = Inter, fontWeight = FontWeight.ExtraBold, fontSize = 10.5.sp, letterSpacing = 0.22.em)
+    val mono: TextStyle get() = TextStyle(fontFamily = Mono, fontWeight = FontWeight.Medium, fontSize = 11.5.sp, letterSpacing = 0.02.em)
 }
 
 @Composable
@@ -230,10 +380,31 @@ fun GlassTheme(content: @Composable () -> Unit) {
     val accent2: Color? = null
     val textColor = Prefs.textColor.takeIf { it != 0 }?.let { Color(it) }
     val bgKey = Prefs.bgColor1 to Prefs.bgColor2
-    val palette = remember(dark, accent, accent2, textColor, bgKey) {
-        glassPalette(dark, accent, accent2, textColor, customBackground(dark))
+    val fx = remember(
+        Prefs.effects,
+        Prefs.fxCustom,
+        Prefs.fxBlur,
+        Prefs.fxBlurStrength,
+        Prefs.fxOrbs,
+        Prefs.fxDrift,
+        Prefs.fxStars,
+        Prefs.fxTwinkle,
+        Prefs.fxGlow,
+        Prefs.fxSheen,
+        Prefs.fxPulse,
+        Prefs.fxIdle,
+        Prefs.fxDockSpin,
+        Prefs.fxProfileRingSpin,
+        Prefs.fxReflection,
+        Prefs.fxMotion,
+        Prefs.fxAmbientLoops,
+        Prefs.batterySaver,
+        Prefs.autoBatterySaver,
+        BatterySaver.systemActive,
+    ) { resolveFx(context) }
+    val palette = remember(dark, accent, accent2, textColor, bgKey, fx.sheen, fx.glow) {
+        glassPalette(dark, accent, accent2, textColor, customBackground(dark), sheenEnabled = fx.sheen, glowEnabled = fx.glow)
     }
-    val fx = remember(Prefs.effects) { Fx(resolveFxMode(context)) }
     val base = if (dark) darkColorScheme() else lightColorScheme()
     val scheme = base.copy(
         primary = accent,

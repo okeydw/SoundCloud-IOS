@@ -170,6 +170,8 @@ object Startup {
             launch { Dislikes.seed() }
             launch { BlockedArtists.refresh() }
             launch { Auras.loadMine() }
+            launch { NickStyles.loadMine() }
+            launch { UserTags.loadMine() }
             if (Prefs.offline) return@launch
             launch { runCatching { Api.subscription() }.onSuccess { Prefs.saveStar(it.premium) } }
             launch {
@@ -201,11 +203,15 @@ object Startup {
 }
 
 object Health {
-    private const val GRACE_MS = 15_000L
-
     private val kicks = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
 
+    @Volatile
+    private var confirmedUntil = 0L
+
+    internal val relayConfirmed: Boolean get() = monoNanos() / 1_000_000 < confirmedUntil
+
     fun kick() {
+        confirmedUntil = 0L
         kicks.trySend(Unit)
     }
 
@@ -217,42 +223,70 @@ object Health {
         private set
 
     suspend fun watch(context: PlatformContext) {
-        var netLostAt = 0L
-        var serverLostAt = 0L
+        val health = RelayHealth()
         while (true) {
-            val now = monoNanos() / 1_000_000
-            val net = hasNetwork(context)
-            if (net) {
-                netLostAt = 0L
+            kicks.tryReceive()
+            val wasOffline = Prefs.offline
+            if (!health.shouldProbe(Prefs.offlineManual, wasOffline, Prefs.autoOffline)) {
                 noInternet = false
-            } else {
-                if (netLostAt == 0L) netLostAt = now
-                noInternet = now - netLostAt >= GRACE_MS
-            }
-            val auto = Prefs.autoOffline && !Prefs.offlineManual
-            val ok = if (net && (!Prefs.offline || auto)) Api.healthOk() else true
-            val after = monoNanos() / 1_000_000
-            if (ok) {
-                serverLostAt = 0L
                 serverDown = false
-            } else {
-                if (serverLostAt == 0L) serverLostAt = now
-                serverDown = after - serverLostAt >= GRACE_MS
+                health.reset()
+                kicks.receive()
+                continue
             }
-            if (auto) {
-                if (!Prefs.offline && (!net || serverDown)) {
+            val net = hasNetwork(context)
+            val started = monoNanos() / 1_000_000
+            val mode = Endpoints.relayMode
+            val active = Endpoints.activeNode
+            val relays = Endpoints.relayNodes
+            val preferred = mode.takeIf { it in relays || it in ProRelay.nodes }
+            var effectiveRelays = relays
+            var node = health.find(
+                active.takeUnless { it == Endpoints.DIRECT } ?: relays.first(),
+                preferred, relays, !net || wasOffline, started, ProRelay.nodes, Api::healthOk,
+            )
+            if (node == null && net && Endpoints.refreshRelays(60_000L)) {
+                val updated = Endpoints.relayNodes
+                val added = updated.filter { it !in effectiveRelays }
+                effectiveRelays = updated
+                if (added.isNotEmpty()) {
+                    node = health.find(added.first(), preferred, added, true, monoNanos() / 1_000_000, emptyList(), Api::healthOk)
+                }
+            }
+            val netChanged = net != hasNetwork(context)
+            val modeChanged = mode != Endpoints.relayMode
+            if (netChanged || modeChanged) {
+                health.reset()
+                continue
+            }
+            if (kicks.tryReceive().isSuccess || active != Endpoints.activeNode || effectiveRelays != Endpoints.relayNodes ||
+                Prefs.offlineManual || wasOffline != Prefs.offline) continue
+
+            if (node != null && node != active) Endpoints.useHealthyRelay(node)
+            val finished = monoNanos() / 1_000_000
+            confirmedUntil = if (!net && node != null) finished + 15_000L else 0L
+            val down = health.unavailable(started, finished, node != null)
+            noInternet = down && !net
+            serverDown = down && net
+            if (Prefs.autoOffline) {
+                if (!wasOffline && down) {
                     Prefs.setOfflineAuto(true)
-                    Logs.add("net", if (!net) "no network → offline mode" else "server unreachable → offline mode")
+                    Logs.add("net", "all relays unreachable → offline mode")
                     runCatching { onAutoOffline(true) }
-                } else if (Prefs.offline && net && ok) {
+                } else if (wasOffline && node != null) {
                     Prefs.setOfflineAuto(false)
-                    Logs.add("net", "network is back → online")
+                    Logs.add("net", "relay $node reachable → online")
                     runCatching { onAutoOffline(false) }
                     PlaylistPrefetch.run()
                 }
             }
-            if (net && ok && !Prefs.offline) Likes.sync()
-            kotlinx.coroutines.withTimeoutOrNull(if (netLostAt != 0L || serverLostAt != 0L || (auto && Prefs.offline)) 4_000L else 12_000L) { kicks.receive() }
+            if (node != null && !Prefs.offline) Likes.sync()
+            val delayMs = when {
+                !net && down -> 30_000L
+                node == null -> 4_000L
+                else -> 12_000L
+            }
+            kotlinx.coroutines.withTimeoutOrNull(delayMs) { kicks.receive() }
         }
     }
 }
@@ -260,6 +294,7 @@ object Health {
 object Updates {
     var available by mutableStateOf<Pair<String, String>?>(null)
         private set
+    var notes by mutableStateOf("")
     @Volatile
     private var checked = false
 
@@ -270,6 +305,7 @@ object Updates {
         val latest = Api.latestRelease(ios = appEdition(context) == "ios") ?: return
         if (isNewerVersion(latest.tag, current)) {
             Updater.asset = Updater.pick(context, latest.assets)
+            notes = latest.notes
             available = latest.tag to latest.url
         }
     }

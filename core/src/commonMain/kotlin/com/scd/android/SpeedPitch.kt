@@ -38,6 +38,9 @@ object SpeedPitch {
     fun pitchRatio(rate: Float = Prefs.playbackRate, mode: String = Prefs.pitchMode, manual: Float = Prefs.pitchSemitones): Float =
         if (mode == MODE_MANUAL) 2.0.pow(effectiveSemitones(rate, mode, manual) / 12.0).toFloat() else clampRate(rate)
 
+    fun useVarispeed(rate: Float = Prefs.playbackRate, mode: String = Prefs.pitchMode): Boolean =
+        mode == MODE_AUTO && abs(clampRate(rate) - RATE_DEFAULT) >= 0.001f
+
     val active: Boolean
         get() = abs(Prefs.playbackRate - RATE_DEFAULT) > 0.001f ||
             (Prefs.pitchMode == MODE_MANUAL && Prefs.pitchSemitones != 0f)

@@ -54,16 +54,23 @@ fun CatalogArtistDetail(id: String) {
     val controller = LocalController.current
     val scope = rememberCoroutineScope()
     val p = LocalGlass.current
-    var artist by remember(id) { mutableStateOf<CatalogArtist?>(null) }
+    var artist by remember(id) { mutableStateOf(CatalogRepo.cachedArtist(id)) }
     var failed by remember(id) { mutableStateOf(false) }
-    var albums by remember(id) { mutableStateOf<List<ArtistAlbum>>(emptyList()) }
+    var albums by remember(id) { mutableStateOf(CatalogRepo.cachedAlbums(id).orEmpty()) }
     var pane by rememberSaveable(id) { mutableStateOf(CatalogPane.Tracks) }
     var sort by rememberSaveable(id) { mutableStateOf("popular") }
     var blocking by remember(id) { mutableStateOf(false) }
 
     LaunchedEffect(id) {
-        runCatching { Api.catalogArtist(id) }.onSuccess { artist = it }.onFailure { failed = true }
-        runCatching { Api.catalogArtistAlbums(id) }.onSuccess { albums = it }
+        launch {
+            runCatching { Api.catalogArtist(id) }
+                .onSuccess { artist = it; CatalogRepo.putArtist(id, it) }
+                .onFailure { if (artist == null) failed = true }
+        }
+        launch {
+            runCatching { Api.catalogArtistAlbums(id) }
+                .onSuccess { albums = it; CatalogRepo.putAlbums(id, it) }
+        }
     }
     val pager = rememberPaged("catalog:$id:$sort") { page, fresh ->
         if (fresh) emptyList<Track>() to false else CatalogRepo.tracksPage(id, sort, page)
@@ -199,13 +206,14 @@ fun CatalogArtistDetail(id: String) {
                     }
                     Spacer(Modifier.height(6.dp))
                 }
-                trackItems(tracks, onPlay = { t -> Playback.play(controller, tracks, t, source = "catalog:$id", more = { pager.all() }) })
+                val shownTracks = if (tracks.isEmpty() && sort == "popular") a.popular_tracks else tracks
+                trackItems(shownTracks, onPlay = { t -> Playback.play(controller, shownTracks, t, source = "catalog:$id", more = { pager.all() }) })
                 if (pager.hasMore || pager.error != null) {
                     item(key = "more") {
                         TrackPageFooter(pager)
                     }
                 }
-                if (tracks.isEmpty()) {
+                if (shownTracks.isEmpty()) {
                     item(key = "empty") {
                         if (pager.loading) SkeletonRows() else EmptyState(Res.drawable.ic_music, stringResource(if (pager.error != null) networkErrorText() else Res.string.artist_no_tracks))
                     }
@@ -293,8 +301,14 @@ fun AlbumDetail(id: String) {
                     }
                     Spacer(Modifier.height(14.dp))
                     val playable = tracks.filter(Playback::playable)
-                    WhiteButton(stringResource(Res.string.play_all), Res.drawable.ic_play, Modifier.fillMaxWidth()) {
-                        if (playable.isNotEmpty()) Playback.play(controller, playable, playable.first(), source = "album:$id")
+                    val albumKey = "album:$id"
+                    val albumPlaying = NowPlaying.source == albumKey && NowPlaying.isPlaying
+                    WhiteButton(
+                        stringResource(if (albumPlaying) Res.string.album_pause else Res.string.play_all),
+                        if (albumPlaying) Res.drawable.ic_pause else Res.drawable.ic_play,
+                        Modifier.fillMaxWidth(),
+                    ) {
+                        Playback.toggleContext(controller, albumKey, playable)
                     }
                     Spacer(Modifier.height(10.dp))
                     AlbumActions("album:catalog:$id", al.title, al.cover_url, SavedAlbumInfo(al.type, primaryArtist = al.primary_artist, year = al.release_year),
@@ -340,6 +354,7 @@ fun StatsDetail() {
     val tops = remember(s) { s?.topTracks.orEmpty().map { it.asTrack() } }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = dockContentPadding()) {
         item(key = "top") { ScreenTop(stringResource(Res.string.stats_title), onBack = { nav.pop() }) }
+        item(key = "year-recap") { YearRecapEntry() }
         item(key = "periods") {
             SegmentDock(
                 labels = STATS_PERIODS.map { statsPeriodLabel(it) },

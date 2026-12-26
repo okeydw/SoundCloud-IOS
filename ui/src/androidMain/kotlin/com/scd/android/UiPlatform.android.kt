@@ -1,14 +1,19 @@
 package com.scd.android
 
+import android.Manifest
 import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -21,6 +26,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.addOutline
@@ -48,6 +54,16 @@ actual fun PlatformOutputDialog(onDismiss: () -> Unit) = AudioOutputDialog(onDis
 
 @Composable
 actual fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit) = BackHandler(enabled = enabled, onBack = onBack)
+
+@Composable
+actual fun KeepPlayerAwake() {
+    val view = androidx.compose.ui.platform.LocalView.current
+    androidx.compose.runtime.DisposableEffect(view) {
+        val previous = view.keepScreenOn
+        view.keepScreenOn = true
+        onDispose { view.keepScreenOn = previous }
+    }
+}
 
 @Composable
 actual fun SystemBars(dark: Boolean) {
@@ -91,17 +107,20 @@ actual fun rememberArtColor(model: Any?): Color? {
 }
 
 actual fun Modifier.softShadow(shape: Shape, radius: Dp, color: Color, offsetY: Dp): Modifier =
-    if (radius <= Dp(0f) || android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.P) this else drawBehind {
+    if (radius <= Dp(0f) || color.alpha <= 0.001f || android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.P) this else drawWithCache {
         val outline = shape.createOutline(size, layoutDirection, this)
         val path = androidx.compose.ui.graphics.Path().apply { addOutline(outline) }
-        clipPath(path, androidx.compose.ui.graphics.ClipOp.Difference) {
-            drawIntoCanvas { canvas ->
-                val paint = android.graphics.Paint().apply {
-                    isAntiAlias = true
-                    this.color = android.graphics.Color.BLACK
-                    setShadowLayer(radius.toPx(), 0f, offsetY.toPx(), color.toArgb())
+        val androidPath = path.asAndroidPath()
+        val paint = android.graphics.Paint().apply {
+            isAntiAlias = true
+            this.color = android.graphics.Color.BLACK
+            setShadowLayer(radius.toPx(), 0f, offsetY.toPx(), color.toArgb())
+        }
+        onDrawBehind {
+            clipPath(path, androidx.compose.ui.graphics.ClipOp.Difference) {
+                drawIntoCanvas { canvas ->
+                    canvas.nativeCanvas.drawPath(androidPath, paint)
                 }
-                canvas.nativeCanvas.drawPath(path.asAndroidPath(), paint)
             }
         }
     }
@@ -113,6 +132,32 @@ actual fun isLowRamDevice(context: PlatformContext): Boolean =
 
 actual fun openLink(context: PlatformContext, url: String) {
     runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+}
+
+actual fun hasMicPermission(context: PlatformContext): Boolean =
+    ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+
+@Composable
+actual fun rememberMicPermissionRequest(onResult: (Boolean) -> Unit): () -> Unit {
+    val latest by androidx.compose.runtime.rememberUpdatedState(onResult)
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        latest(granted)
+    }
+    return remember(launcher) { { launcher.launch(Manifest.permission.RECORD_AUDIO) } }
+}
+
+@Composable
+actual fun rememberImageBase64Picker(onPicked: (String) -> Unit): () -> Unit {
+    val ctx = LocalContext.current
+    val latest by androidx.compose.runtime.rememberUpdatedState(onPicked)
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val bytes = runCatching { ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull() ?: return@rememberLauncherForActivityResult
+        if (bytes.isEmpty() || bytes.size > 4_000_000) return@rememberLauncherForActivityResult
+        val b64 = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+        latest(b64)
+    }
+    return remember(launcher) { { launcher.launch("image/*") } }
 }
 
 actual fun fullscreenDialogProperties(): androidx.compose.ui.window.DialogProperties =

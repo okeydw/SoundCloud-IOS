@@ -5,8 +5,8 @@ options:
   createIntermediateGroups: true
 settings:
   base:
-    MARKETING_VERSION: "0.4.8"
-    CURRENT_PROJECT_VERSION: "15"
+    MARKETING_VERSION: "0.5.1"
+    CURRENT_PROJECT_VERSION: "21"
 targets:
   SoundCloud:
     type: application
@@ -45,12 +45,16 @@ targets:
         CADisableMinimumFrameDurationOnPhone: true
         ITSAppUsesNonExemptEncryption: false
         NSCameraUsageDescription: The camera is used to scan sign-in QR codes.
+        NSMicrophoneUsageDescription: The microphone is used to recognize playing tracks.
         LSApplicationQueriesSchemes:
           - discord
         CFBundleURLTypes:
           - CFBundleURLName: com.scd.ios
             CFBundleURLSchemes:
               - scd
+          - CFBundleURLName: com.scd.ios.scauth
+            CFBundleURLSchemes:
+              - sc
           - CFBundleURLName: com.scd.ios.discord
             CFBundleURLSchemes:
               - discord-1576476045782028410
@@ -65,7 +69,7 @@ targets:
         CODE_SIGN_ENTITLEMENTS: SoundCloud.entitlements
         PRODUCT_NAME: SoundCloud
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: "Blue Orange ember mono glass dusk wave porcelain sakura vinyl aurora neon moon holo paper pixel jelly gold phones cat synthwave cassette classic"
+        ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: "Blue Orange ember mono glass dusk wave porcelain sakura vinyl aurora neon moon holo paper pixel jelly gold phones cat synthwave cassette classic frost polar_night"
         TARGETED_DEVICE_FAMILY: "1,2"
         SWIFT_VERSION: "5.0"
         LD_RUNPATH_SEARCH_PATHS:

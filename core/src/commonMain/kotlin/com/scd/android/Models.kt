@@ -18,7 +18,7 @@ data class PagedTracks(
 
 data class ApkAsset(val name: String, val url: String, val size: Long)
 
-data class ReleaseInfo(val tag: String, val url: String, val assets: List<ApkAsset>)
+data class ReleaseInfo(val tag: String, val url: String, val assets: List<ApkAsset>, val notes: String = "")
 
 @Serializable
 data class Track(
@@ -233,6 +233,30 @@ data class LyricsResponse(
     val status: String? = null,
     val syncedWords: String? = null,
     val own: Boolean = false,
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.json.JsonNames("align_status", "alignStatus")
+    val alignStatus: String? = null,
+)
+
+@Serializable
+data class LyricsAlignResponse(
+    val status: String = "",
+)
+
+@Serializable
+data class DiscoverChartItem(
+    val rank: Int = 0,
+    val prev_rank: Int? = null,
+    val unique_listeners: Int = 0,
+    val capped_plays: Int = 0,
+    val track: Track,
+)
+
+@Serializable
+data class DiscoverChartResponse(
+    val window: String = "7d",
+    val computed_at: String? = null,
+    val items: List<DiscoverChartItem> = emptyList(),
 )
 
 data class LyricLine(val timeMs: Long, val text: String, val words: List<LyricWord> = emptyList())

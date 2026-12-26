@@ -28,8 +28,13 @@ internal fun ImmersiveZoomControl(defaultPercent: Int) {
         Text(label, Modifier.weight(1f).settingsAnchor(label), style = MaterialTheme.typography.titleSmall)
         Text("${value.roundToInt()}%", color = MaterialTheme.colorScheme.primary)
     }
-    Slider(value, { value = it }, valueRange = 50f..200f,
-        onValueChangeFinished = { Prefs.changeImmersiveZoom(value.roundToInt()) })
+    AppSlider(
+        value = value,
+        onValueChange = { value = it },
+        valueRange = 50f..200f,
+        restValue = defaultPercent.toFloat(),
+        onValueChangeFinished = { Prefs.changeImmersiveZoom(value.roundToInt()) },
+    )
 }
 
 fun Modifier.immersiveZoom(defaultPercent: Int): Modifier = graphicsLayer {

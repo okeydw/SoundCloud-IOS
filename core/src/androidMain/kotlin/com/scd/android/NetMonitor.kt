@@ -39,7 +39,7 @@ object NetMonitor {
 
     fun isOnline(context: Context): Boolean {
         if (Prefs.offline) return false
-        return hasTransport(context)
+        return hasTransport(context) || Health.relayConfirmed
     }
 
     fun offlineInterceptor(context: Context) = Interceptor { chain ->

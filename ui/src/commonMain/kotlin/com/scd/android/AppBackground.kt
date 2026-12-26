@@ -8,15 +8,20 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 
 @Composable
-fun AppBackground() {
+fun AppBackground(
+    showImage: Boolean = true,
+    blurRadiusOverride: Float? = null,
+    dimOverride: Float? = null,
+) {
     val custom = customBackground(MaterialTheme.colorScheme.background.luminance() < 0.5f)
-    val path = Prefs.backgroundImage
+    val path = if (showImage) Prefs.backgroundImage else null
     if (path == null) {
         if (custom != null) {
             Box(
@@ -27,9 +32,10 @@ fun AppBackground() {
         }
         return
     }
-    val blur = Prefs.backgroundBlur && BlurSupport.available
+    val blurRadius = blurRadiusOverride ?: if (Prefs.backgroundBlur) Prefs.backgroundBlurRadius else 0f
+    val blur = BlurSupport.available && blurRadius > 0f
     val veil = MaterialTheme.colorScheme.background
-    val dim = Prefs.backgroundDim.coerceIn(0f, 0.95f)
+    val dim = (dimOverride ?: Prefs.backgroundDim).coerceIn(0f, 0.95f)
 
     Box(Modifier.fillMaxSize()) {
         AsyncImage(
@@ -38,9 +44,10 @@ fun AppBackground() {
             contentScale = ContentScale.Crop,
             modifier = Modifier
                 .fillMaxSize()
+                .graphicsLayer {}
                 .then(
-                    if (blur && Prefs.backgroundBlurRadius > 0f) {
-                        Modifier.blur(Prefs.backgroundBlurRadius.dp)
+                    if (blur) {
+                        Modifier.blur(blurRadius.dp)
                     } else {
                         Modifier
                     }

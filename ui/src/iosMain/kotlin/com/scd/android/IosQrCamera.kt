@@ -16,8 +16,8 @@ import platform.UIKit.UIColor
 import platform.UIKit.UIView
 import platform.darwin.NSObject
 import platform.darwin.dispatch_async
-import platform.darwin.dispatch_get_global_queue
 import platform.darwin.dispatch_get_main_queue
+import platform.darwin.dispatch_queue_create
 
 object IosQrCamera : QrCamera {
     override fun hasPermission(context: PlatformContext): Boolean =
@@ -70,7 +70,9 @@ private class PreviewHost(val preview: AVCaptureVideoPreviewLayer) : UIView(fram
 @OptIn(ExperimentalForeignApi::class)
 private class QrScanner {
     private val session = AVCaptureSession()
+    private val queue = dispatch_queue_create("com.scd.qr", null)
     private var device: AVCaptureDevice? = null
+    private var metadataOutput: AVCaptureMetadataOutput? = null
     private var lastHit = 0L
     var onCode: (String) -> Unit = {}
 
@@ -96,13 +98,17 @@ private class QrScanner {
             session.addOutput(output)
             output.setMetadataObjectsDelegate(delegate, dispatch_get_main_queue())
             output.metadataObjectTypes = listOf(AVMetadataObjectTypeQRCode)
+            metadataOutput = output
         }
-        dispatch_async(dispatch_get_global_queue(0, 0u)) { session.startRunning() }
+        dispatch_async(queue) { session.startRunning() }
     }
 
     fun stop() {
         torch(false)
-        dispatch_async(dispatch_get_global_queue(0, 0u)) { session.stopRunning() }
+        metadataOutput?.setMetadataObjectsDelegate(null, null)
+        metadataOutput = null
+        onCode = {}
+        dispatch_async(queue) { session.stopRunning() }
     }
 
     fun torch(on: Boolean) {

@@ -25,6 +25,7 @@ internal class RelayAnswer(
 ) {
     private var offset = 0L
     private var ended = false
+    @kotlin.concurrent.Volatile
     private var closed = false
 
     private val readers = CoroutineScope(SupervisorJob() + readDispatcher)
@@ -73,6 +74,7 @@ internal class RelayAnswer(
         if (totalSize != null && (ahead.isNotEmpty() || totalSize - offset > 8192)) return nextSpan(totalSize)
         val started = TimeSource.Monotonic.markNow()
         while (started.elapsedNow().inWholeSeconds < 60) {
+            if (closed) throw IOException("Pro response closed")
             val size = minOf(8192L, expected?.minus(offset) ?: 8192L)
             if (size <= 0L) throw IOException("Invalid Pro response size")
             val part = piece(offset, size)
@@ -86,6 +88,7 @@ internal class RelayAnswer(
             if (expected?.let { offset > it || ended && offset != it } == true) throw IOException("Incomplete Pro response")
             if (part.bytes.isNotEmpty()) return part.bytes
             if (ended) return null
+            runBlocking { delay(50) }
         }
         throw IOException("Pro response timed out")
     }
@@ -185,6 +188,12 @@ internal object ProRelay {
                     else -> returned.firstOrNull { it.first.equals("content-length", true) }?.second?.toLongOrNull()?.takeIf { it >= 0L }
                 }
                 return RelayAnswer(status, returned, take, wire, expected)
+            } catch (e: CancellationException) {
+                wire.release(take)
+                throw e
+            } catch (e: IOException) {
+                wire.release(take)
+                throw e
             } catch (e: Exception) {
                 wire.release(take)
                 throw IOException("Invalid Pro response headers", e)
