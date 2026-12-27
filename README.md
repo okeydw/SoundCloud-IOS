@@ -51,7 +51,7 @@ SoundCloud iOS - нативный клиент SoundCloud для iPhone и iPad 
 ---
 
 <p align="center">
-<a href="https://github.com/okeydw/SoundCloud-IOS/releases/latest"><img src="https://raw.githubusercontent.com/okeydw/SoundCloud-IOS/ed9a0554c1ee1aa05b6bcffd76936e281e46b82d/readme/poster-ru.webp" width="100%" alt="Обзор SoundCloud iOS: Волна, Shazam, Топ-чарты, клипы, стиль профиля, Итоги года, эквалайзер и 8D" /></a>
+<a href="https://github.com/okeydw/SoundCloud-IOS/releases/latest"><img src="https://raw.githubusercontent.com/okeydw/SoundCloud-IOS/8a958cec282eb74a88055fbcadb2118aad16de76/readme/poster-ru.webp" width="100%" alt="Обзор SoundCloud iOS: Волна, Shazam, Топ-чарты, клипы, стиль профиля, Итоги года, эквалайзер и 8D" /></a>
 </p>
 
 ---
@@ -71,13 +71,13 @@ SoundCloud iOS - нативный клиент SoundCloud для iPhone и iPad 
 
 ### Живой текст песен
 
-<img src="https://raw.githubusercontent.com/okeydw/SoundCloud-IOS/ed9a0554c1ee1aa05b6bcffd76936e281e46b82d/readme/live-lyrics.webp" width="100%" alt="Живой синхронизированный текст песен в SoundCloud iOS" />
+<img src="https://raw.githubusercontent.com/okeydw/SoundCloud-IOS/8a958cec282eb74a88055fbcadb2118aad16de76/readme/live-lyrics.webp" width="100%" alt="Живой синхронизированный текст песен в SoundCloud iOS" />
 
 Подсветка работает по буквам, по словам или целой строкой. Если текста нет, его можно найти через LRCLIB, поправить тайминги и сохранить у себя.
 
 ### Клипы прямо в плеере
 
-<img src="https://raw.githubusercontent.com/okeydw/SoundCloud-IOS/ed9a0554c1ee1aa05b6bcffd76936e281e46b82d/readme/live-clips.webp" width="100%" alt="Клипы на месте обложки и на весь фон плеера" />
+<img src="https://raw.githubusercontent.com/okeydw/SoundCloud-IOS/8a958cec282eb74a88055fbcadb2118aad16de76/readme/live-clips.webp" width="100%" alt="Клипы на месте обложки и на весь фон плеера" />
 
 Если у трека есть клип, в настройках можно выбрать, где его показывать: вместо квадратной обложки или фоном на весь экран плеера.
 
@@ -93,17 +93,13 @@ SoundCloud iOS - нативный клиент SoundCloud для iPhone и iPad 
 | Волна и Звуковой отпечаток | нет | да |
 | Встроенный Shazam и Топ-чарты | нет | да |
 | Тексты песен и клипы в плеере | частично | да |
-| Качество HQ | да | да |
-| Качество UQ | нет | да (Star) |
 | 10-полосный эквалайзер, скорость и тон | нет | да |
 | Звуковые сцены (8D, реверб, усиление баса) | нет | да (Star) |
-| Выделенный сервер | нет | да (Star) |
 | Офлайн-библиотека и кэш | подписка | да |
 | Итоги года | частично | да (доп. темы - Star) |
 | Импорт Spotify, Яндекс Музыки, YouTube и ВК | нет | да |
 | Темы и RGB-палитра | нет | да |
 | Оформление профиля (ник, аура) | нет | да (Star) |
-| Суперлайки | нет | до 10 (безлимит - Star) |
 | SoundCloud Auto (Команды iOS 17+) | нет | да |
 
 </details>
@@ -174,9 +170,7 @@ open SoundCloud.xcodeproj
 
 Тег `vX.Y.Z` собирает неподписанные `.ipa` и `.tipa`. Теги с дефисом (`v0.5.1-beta.1`) и ручной `workflow_dispatch` публикуют Pre-release без уведомления об обновлении в приложении.
 
-Скриншоты и баннеры лежат в ветке [`release-media`](https://github.com/okeydw/SoundCloud-IOS/tree/release-media) (`readme/`, `0.5.1/`, `archive/`).
-
-Rust-крейты: `sc-api` ходит в API, `sc-net` выбирает релей, `sc-store` хранит страницы лайков и истории. Протокол входа по QR: [qr-link-protocol.md](https://github.com/zxcloli666/SoundCloud-Desktop/blob/main/docs/qr-link-protocol.md).
+Сетевая и кэш-логика работает на общем Rust-ядре [SoundCloud Core](https://github.com/zxcloli666/SoundCloud-Core) (едином для Desktop, Android и iOS).
 
 Список изменений по версиям в [CHANGELOG.md](CHANGELOG.md).
 
