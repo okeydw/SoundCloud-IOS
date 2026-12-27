@@ -168,7 +168,7 @@ cd iosApp && xcodegen generate
 open SoundCloud.xcodeproj
 ```
 
-Tags like `vX.Y.Z` build unsigned `.ipa` and `.tipa` files. Hyphenated tags (`v0.5.1-beta.1`) and manual `workflow_dispatch` publish a pre-release without in-app update prompts.
+Tags like `vX.Y.Z` build unsigned `.ipa` and `.tipa` files. Hyphenated tags (`vx.y.z-beta.n`) are pre-releases without an in-app update prompt. If you want to test new features, go ahead, just note that they are non-stable.
 
 Networking and cache logic run on the shared Rust core [SoundCloud Core](https://github.com/zxcloli666/SoundCloud-Core) used by Desktop, Android, and iOS.
 

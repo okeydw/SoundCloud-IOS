@@ -168,7 +168,7 @@ cd iosApp && xcodegen generate
 open SoundCloud.xcodeproj
 ```
 
-Los tags `vX.Y.Z` generan `.ipa` y `.tipa` sin firmar. Los tags con guion (`v0.5.1-beta.1`) y `workflow_dispatch` publican pre-releases sin aviso en la app.
+Los tags `vX.Y.Z` generan `.ipa` y `.tipa` sin firmar. Los tags con guion (`vx.y.z-beta.n`) son Pre-release sin aviso de actualización en la app. Si quieres probar nuevas funciones, adelante, pero ten en cuenta que es non-stable.
 
 La red y la caché funcionan sobre el núcleo Rust común [SoundCloud Core](https://github.com/zxcloli666/SoundCloud-Core) (Desktop, Android e iOS).
 

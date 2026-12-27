@@ -168,7 +168,7 @@ cd iosApp && xcodegen generate
 open SoundCloud.xcodeproj
 ```
 
-Tags wie `vX.Y.Z` bauen unsignierte `.ipa`- und `.tipa`-Dateien. Tags mit Bindestrich (`v0.5.1-beta.1`) und `workflow_dispatch` erstellen ein Pre-Release ohne In-App-Hinweis.
+Tags wie `vX.Y.Z` bauen unsignierte `.ipa`- und `.tipa`-Dateien. Tags mit Bindestrich (`vx.y.z-beta.n`) sind Pre-Releases ohne In-App-Updatehinweis. Wenn du neue Funktionen testen willst, nur zu, beachte aber, dass sie non-stable sind.
 
 Netzwerk- und Cache-Logik laufen auf dem gemeinsamen Rust-Kern [SoundCloud Core](https://github.com/zxcloli666/SoundCloud-Core) für Desktop, Android und iOS.
 

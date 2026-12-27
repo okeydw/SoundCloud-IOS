@@ -168,7 +168,7 @@ cd iosApp && xcodegen generate
 open SoundCloud.xcodeproj
 ```
 
-Тэг `vX.Y.Z` збірае непадпісаныя `.ipa` і `.tipa`. Тэгі з дэфісам (`v0.5.1-beta.1`) і ручны `workflow_dispatch` публікуюць Pre-release без апавяшчэння ў дадатку.
+Тэг `vX.Y.Z` збірае непадпісаныя `.ipa` і `.tipa`. Тэгі з дэфісам (`vx.y.z-beta.n`) - Pre-release без апавяшчэння аб абнаўленні ў дадатку. Калі хочаце пратэставаць новы функцыянал - наперад, але ўлічыце, што яна non-stable.
 
 Сеткавая і кэш-логіка працуе на агульным Rust-ядры [SoundCloud Core](https://github.com/zxcloli666/SoundCloud-Core) (адзіным для Desktop, Android і iOS).
 

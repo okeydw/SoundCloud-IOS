@@ -168,7 +168,7 @@ cd iosApp && xcodegen generate
 open SoundCloud.xcodeproj
 ```
 
-`vX.Y.Z` etiketleri imzasız `.ipa` ve `.tipa` üretir. Tireli etiketler (`v0.5.1-beta.1`) ve `workflow_dispatch` uygulama içi bildirim göndermeden ön sürüm yayınlar.
+`vX.Y.Z` etiketleri imzasız `.ipa` ve `.tipa` üretir. Tireli etiketler (`vx.y.z-beta.n`) uygulama içi güncelleme bildirimi olmayan Pre-release sürümlerdir. Yeni özellikleri test etmek istersen deneyebilirsin, ancak non-stable olduğunu unutma.
 
 Ağ ve önbellek mantığı Desktop, Android ve iOS’ta ortak kullanılan Rust çekirdeği [SoundCloud Core](https://github.com/zxcloli666/SoundCloud-Core) üzerinde çalışır.
 
