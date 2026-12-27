@@ -32,6 +32,9 @@ expect fun PlatformOutputDialog(onDismiss: () -> Unit)
 expect fun PlatformBackHandler(enabled: Boolean = true, onBack: () -> Unit)
 
 @Composable
+expect fun KeepPlayerAwake()
+
+@Composable
 expect fun SystemBars(dark: Boolean)
 
 @Composable
@@ -72,6 +75,14 @@ expect fun isLowRamDevice(context: PlatformContext): Boolean
 
 expect fun openLink(context: PlatformContext, url: String)
 
+expect fun hasMicPermission(context: PlatformContext): Boolean
+
+@Composable
+expect fun rememberMicPermissionRequest(onResult: (Boolean) -> Unit): () -> Unit
+
+@Composable
+expect fun rememberImageBase64Picker(onPicked: (String) -> Unit): () -> Unit
+
 fun text(res: StringResource, vararg args: Any): String = runBlocking { getString(res, *args) }
 
 fun parseHexColor(hex: String?): Int? {
@@ -102,6 +113,7 @@ class SettingsSkin(
     val row: @Composable (icon: Any, title: String, subtitle: String, onClick: () -> Unit) -> Unit,
     val equalizer: (@Composable () -> Unit)? = null,
     val footerAlpha: Boolean = true,
+    val searchField: (@Composable (query: String, onQueryChange: (String) -> Unit, placeholder: String, onSearch: () -> Unit) -> Unit)? = null,
 )
 
 val LocalSettingsSkin = androidx.compose.runtime.staticCompositionLocalOf<SettingsSkin?> { null }

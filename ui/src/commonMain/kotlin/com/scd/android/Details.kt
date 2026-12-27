@@ -78,7 +78,11 @@ private fun GenreDots(tracks: List<Track>) {
 @Composable
 private fun CrateStack(playlist: Playlist, tracks: List<Track>) {
     val p = LocalGlass.current
-    val ghosts = remember(tracks) { tracks.drop(1).take(2) }
+    val ghosts = remember(tracks) {
+        tracks.asSequence().drop(1)
+            .filter { !isScUrn(it.urn) || !it.artwork_url.isNullOrBlank() }
+            .take(2).toList()
+    }
     Box(Modifier.size(196.dp), contentAlignment = Alignment.Center) {
         ghosts.reversed().forEachIndexed { i, t ->
             val depth = ghosts.size - i
@@ -165,11 +169,13 @@ fun PlaylistDetail(playlist: Playlist, offline: Boolean) {
     }
 
     val aura = remember(tracks, p.accent) { auraColors(tracks, p.accent) }
-    val ordered = sorting.tracks(tracks)
-    val playable = ordered.filter(Playback::playable)
+    val ordered = remember(tracks, sorting.order) { sorting.tracks(tracks) }
+    val playable = remember(ordered) { ordered.filter(Playback::playable) }
     val whole: suspend () -> List<Track> = { collectTrackPages { Library.playlistPage(playlist.urn, it, fresh = false, offline = offline) } }
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = dockContentPadding()) {
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    PreloadListArtwork(listState, ordered.size, 46.dp) { ordered.getOrNull(it)?.artModel("t120x120") }
+    LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = dockContentPadding()) {
         item(key = "top") {
             ScreenTop(null, onBack = { nav.pop() }) {
                 IconOrb(Res.drawable.ic_more_vert, stringResource(Res.string.cd_more), size = 42.dp, iconSize = 18.dp) { menu = true }
@@ -262,7 +268,7 @@ fun PlaylistDetail(playlist: Playlist, offline: Boolean) {
                 }
             }
         }
-        val shown = if (filter.active) filterTracks(ordered, filter.query) else ordered
+        val shown = if (filter.active) sorting.tracks(filterTracks(tracks, filter.query)) else ordered
         if (filter.open) {
             item(key = "search", contentType = "search") { LocalSearchField(filter, if (filter.active) shown.size else null) }
         }
@@ -431,7 +437,7 @@ fun TrackActionsSheet(track: Track, onDismiss: () -> Unit, onRemove: (() -> Unit
     }
     GlassSheet(onDismiss) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Artwork(track.artModel("t120x120"), Modifier.size(56.dp), corner = 14.dp)
+            Artwork(track.visibleArtModel("t120x120"), Modifier.size(56.dp), corner = 14.dp)
             Spacer(Modifier.width(14.dp))
             androidx.compose.foundation.text.selection.SelectionContainer(Modifier.weight(1f)) {
                 Column {
@@ -536,7 +542,7 @@ fun ArtistDetail(urn: String, offline: Boolean) {
     val context = LocalAppContext.current
     val scope = rememberCoroutineScope()
     val p = LocalGlass.current
-    val profile = remember(urn, offline) { ArtistProfileState(urn) }
+    val profile = remember(urn, offline) { if (offline) ArtistProfileState(urn) else ArtistProfileState.cached(urn) }
     var tab by rememberSaveable(urn) { mutableStateOf(ArtistTab.Tracks) }
     var radioBusy by remember(urn) { mutableStateOf(false) }
     var blocking by remember(urn) { mutableStateOf(false) }
@@ -544,6 +550,8 @@ fun ArtistDetail(urn: String, offline: Boolean) {
         if (!offline) {
             launch { Follows.load(urn) }
             launch { Auras.load(urn) }
+            launch { NickStyles.load(urn) }
+            launch { UserTags.load(urn) }
         }
     }
 
@@ -567,6 +575,9 @@ fun ArtistDetail(urn: String, offline: Boolean) {
     val catalog = remember(tracks) { if (offline) null else CatalogRepo.findCatalogFor(urn, tracks) }
 
     val profileScroll = androidx.compose.foundation.lazy.rememberLazyListState()
+    if (tab == ArtistTab.Tracks) {
+        PreloadListArtwork(profileScroll, tracks.size, 46.dp) { tracks.getOrNull(it)?.artModel("t120x120") }
+    }
     ProfileList(profileScroll, userAura.orEmpty()) {
         item(key = "top") { ScreenTop(null, onBack = { nav.pop() }) }
         item(key = "hero") {
@@ -588,8 +599,9 @@ fun ArtistDetail(urn: String, offline: Boolean) {
                     }
                     Spacer(Modifier.height(12.dp))
                     Eyebrow(stringResource(Res.string.catalog_sc_profile), color = p.text3)
+                    UserTagPill(UserTags.of(urn), modifier = Modifier.padding(top = 6.dp), compact = true)
                     Spacer(Modifier.height(4.dp))
-                    GradientText(artist?.username ?: "…", GlassType.hero.copy(textAlign = TextAlign.Center), listOf(p.text) + aura, maxLines = 2)
+                    StyledNickText(artist?.username ?: "…", NickStyles.of(urn), GlassType.hero.copy(textAlign = TextAlign.Center), listOf(p.text) + aura, maxLines = 2)
                     val a = artist
                     val place = listOfNotNull(a?.city?.takeIf { it.isNotBlank() }, a?.country_code?.takeIf { it.isNotBlank() }).joinToString(", ")
                     if (place.isNotEmpty()) {
@@ -693,7 +705,7 @@ fun ArtistDetail(urn: String, offline: Boolean) {
             }
             Spacer(Modifier.height(14.dp))
         }
-        if (!offline && (profile.loading || profile.failed)) {
+        if (!offline && (profile.failed || (profile.loading && profile.artist == null))) {
             item(key = "artist:status") {
                 ArtistProfileStatus(profile) { scope.launch { profile.load() } }
             }
@@ -784,7 +796,9 @@ fun ShelfDetail(id: String) {
     val shelf = Recommendations.shelves.firstOrNull { it.id == id }
     val tracks = shelf?.tracks.orEmpty()
     val (titleRes, descRes) = shelfTitles(id)
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = dockContentPadding()) {
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    PreloadListArtwork(listState, tracks.size, 46.dp) { tracks.getOrNull(it)?.artModel("t120x120") }
+    LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = dockContentPadding()) {
         item(key = "top") { ScreenTop(null, onBack = { nav.pop() }) }
         item(key = "hero") {
             CollectionHero(stringResource(Res.string.tab_flow), stringResource(titleRes), stringResource(descRes), tracks, autoContinue = true, key = "shelf:$id")
@@ -814,7 +828,9 @@ fun GenreDetail(key: String, label: String, offline: Boolean) {
     val fromPrint = remember(Library.soundprint, key) { Library.soundprint.filter { genresMatch(it, key) } }
     val tracks = (pager.items.filter { genresMatch(it, key) } + fromPrint).distinctBy { it.urn }
     val whole: suspend () -> List<Track> = { (pager.all().filter { genresMatch(it, key) } + fromPrint).distinctBy { it.urn } }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = dockContentPadding()) {
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    PreloadListArtwork(listState, tracks.size, 46.dp) { tracks.getOrNull(it)?.artModel("t120x120") }
+    LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = dockContentPadding()) {
         item(key = "top") { ScreenTop(null, onBack = { nav.pop() }) }
         item(key = "hero") {
             CollectionHero(stringResource(Res.string.soundprint_short), label, stringResource(Res.string.genre_from_likes), tracks, autoContinue = false, key = "genre:$key", more = whole)

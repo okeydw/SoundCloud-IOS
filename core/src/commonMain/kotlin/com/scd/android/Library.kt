@@ -26,10 +26,14 @@ object Library {
         likedPlaylists = emptyList()
         soundprint = emptyList()
         PlaylistSnapshots.clear()
+        ArtistProfileCache.clear()
+        CatalogRepo.clearCache()
     }
 
     suspend fun refreshProfile(offline: Boolean) {
+        val session = Api.sessionId ?: return
         runCatching { Api.authStatus() }.onSuccess {
+            if (session != Api.sessionId) return
             if (!it.authenticated && !offline) {
                 SessionState.markExpired()
             } else if (!it.username.isNullOrEmpty()) {
@@ -37,8 +41,9 @@ object Library {
             }
         }
         if (offline) return
-        runCatching { Api.subscription() }.onSuccess { Prefs.saveStar(it.premium) }
-        runCatching { Api.me() }.onSuccess {
+        runCatching { Api.subscription() }.onSuccess { if (session == Api.sessionId) Prefs.saveStar(it.premium) }
+        runCatching { Api.me(fresh = true) }.onSuccess {
+            if (session != Api.sessionId) return
             if (it.username.isNotEmpty()) Prefs.saveUsername(it.username)
             Prefs.saveAvatar(it.avatar_url)
             it.urn?.takeIf { u -> u.isNotEmpty() }?.let { u -> Prefs.saveUserUrn(u); Prefs.saveProfileLink(u, it.permalink_url) }
@@ -94,6 +99,15 @@ object Library {
         if (tracks.isNotEmpty()) update(tracks.values.toList())
     }
 
+    fun likedRows(items: List<Track>, cached: List<Track>, downloads: List<Track>, liked: Set<String>): List<Track> {
+        if (cached.isEmpty() && downloads.isEmpty()) return items
+        val rows = items.associateByTo(linkedMapOf()) { it.urn }
+        for (track in cached.asSequence() + downloads.asSequence()) {
+            if (track.urn in liked) rows.getOrPut(track.urn) { track }
+        }
+        return rows.values.toList()
+    }
+
     suspend fun refreshLikes(): List<Track> = likedGate.withLock {
         val session = Api.sessionId ?: return@withLock emptyList()
         recentLikes()?.let { return@withLock it }
@@ -102,9 +116,8 @@ object Library {
         var page = 0
         while (true) {
             if (session != Api.sessionId || Prefs.offline) throw kotlinx.coroutines.CancellationException("Library changed")
-            val batch = Api.likedTracks(page, fresh = true)
+            val batch = Api.likedTracks(page, fresh = true, requireSnapshot = true)
             if (session != Api.sessionId) throw kotlinx.coroutines.CancellationException("Session changed")
-            check(batch.snapshotReady) { "Likes are still syncing" }
             val previousSize = tracks.size
             batch.collection.forEach { tracks.getOrPut(it.urn) { it } }
             if (!batch.has_more) break
@@ -119,7 +132,12 @@ object Library {
         visible
     }
 
-    suspend fun likedPage(page: Int, fresh: Boolean, offline: Boolean): Pair<List<Track>, Boolean> {
+    suspend fun likedPage(
+        page: Int,
+        fresh: Boolean,
+        offline: Boolean,
+        fetch: suspend (Int, Boolean) -> PagedTracks = { p, reload -> Api.likedTracks(p, fresh = reload) },
+    ): Pair<List<Track>, Boolean> {
         if (page == 0 && fresh && !offline) return refreshLikes() to false
         if (offline) {
             if (page != 0) return emptyList<Track>() to false
@@ -141,14 +159,14 @@ object Library {
                 Likes.seed(cached.tracks)
                 return cached.tracks to cached.more
             }
-            val local = Likes.visible(Downloads.tracks().filter { Likes.isLiked(it.urn) })
-            if (local.isNotEmpty()) return local to false
         }
         val since = Likes.snapshot()
         val res = if (page > 0) {
-            runCatching { Api.likedTracks(page, fresh = true) }.getOrElse { Api.likedTracks(page) }
+            try { fetch(page, true) }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_: Exception) { fetch(page, false) }
         } else {
-            Api.likedTracks(page)
+            fetch(page, false)
         }
         Likes.seed(res.collection, since)
         return res.collection to res.has_more
@@ -174,7 +192,9 @@ object Library {
         (if (page == 0) Downloads.tracks() else emptyList()) to false
 
     suspend fun artistPage(urn: String, page: Int): Pair<List<Track>, Boolean> {
+        if (page == 0) ArtistProfileCache.getTracks(urn)?.let { return it }
         val res = Api.userTracks(urn, page)
+        if (page == 0) ArtistProfileCache.putTracks(urn, res.collection, res.has_more)
         return res.collection to res.has_more
     }
 

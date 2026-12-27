@@ -66,6 +66,14 @@ object Prefs {
         private set
     var autoOffline by mutableStateOf(true)
         private set
+    var batterySaver by mutableStateOf(false)
+        private set
+    var autoBatterySaver by mutableStateOf(false)
+        private set
+    var waveHideLiked by mutableStateOf(false)
+        private set
+    var soundprintExpanded by mutableStateOf(true)
+        private set
     var language by mutableStateOf("system")
         private set
     var hideTitleArtists by mutableStateOf(true)
@@ -88,6 +96,10 @@ object Prefs {
         private set
     var lyricsWords by mutableStateOf(true)
         private set
+    var lyricsHighlight by mutableStateOf("word")
+        private set
+    var trackHighlightColor by mutableStateOf("genre")
+        private set
     var normalizeVolume by mutableStateOf(false)
         private set
     var skipEdgeSilence by mutableStateOf(false)
@@ -102,6 +114,18 @@ object Prefs {
         private set
     var backgroundBlurRadius by mutableStateOf(28f)
         private set
+    var playerBackgroundImage by mutableStateOf(true)
+        private set
+    var playerBackgroundDim by mutableStateOf(-1f)
+        private set
+    var playerBackgroundBlurRadius by mutableStateOf(-1f)
+        private set
+
+    val effectivePlayerBgDim: Float
+        get() = (if (playerBackgroundDim >= 0f) playerBackgroundDim else backgroundDim).coerceIn(0f, 0.95f)
+
+    val effectivePlayerBgBlurRadius: Float
+        get() = (if (playerBackgroundBlurRadius >= 0f) playerBackgroundBlurRadius else if (backgroundBlur) backgroundBlurRadius else 0f).coerceIn(0f, 60f)
     var textColor by mutableStateOf(0)
         private set
     var headerAlpha by mutableStateOf(1f)
@@ -156,9 +180,29 @@ object Prefs {
         private set
     var eqPresetId by mutableStateOf(EqPresets.FLAT)
         private set
-    var eqPreamp by mutableStateOf<Double?>(null)
+    var eqPreamp by mutableStateOf<Double?>(0.0)
         private set
     var eqCustom by mutableStateOf("")
+        private set
+    var fxAudioEnabled by mutableStateOf(false)
+        private set
+    var fxAudioPreset by mutableStateOf(SoundFxPresets.OFF)
+        private set
+    var fxReverb by mutableStateOf(0f)
+        private set
+    var fxRoom by mutableStateOf(0.5f)
+        private set
+    var fxWarmth by mutableStateOf(0.55f)
+        private set
+    var fxEightD by mutableStateOf(false)
+        private set
+    var fxEightDHz by mutableStateOf(0.15f)
+        private set
+    var fxBassDb by mutableStateOf(0f)
+        private set
+    val hasAudioFx: Boolean
+        get() = star && fxAudioEnabled && (fxReverb > 0.005f || fxEightD || fxBassDb > 0.05f)
+    var keepPlayerAwake by mutableStateOf(false)
         private set
     var streamDebug by mutableStateOf(false)
         private set
@@ -201,6 +245,7 @@ object Prefs {
     var launcherIcon by mutableStateOf("")
         private set
     var ymToken by mutableStateOf("")
+    var vkToken by mutableStateOf("")
     var scWebToken by mutableStateOf("")
     var spotifyToken by mutableStateOf("")
     var spotifyTokenUntil by mutableStateOf(0L)
@@ -217,6 +262,40 @@ object Prefs {
         private set
     var effects by mutableStateOf("auto")
         private set
+    var fxCustom by mutableStateOf(false)
+        private set
+    var fxBlur by mutableStateOf(true)
+        private set
+    var fxBlurStrength by mutableStateOf(1f)
+        private set
+    var fxOrbs by mutableStateOf(3)
+        private set
+    var fxDrift by mutableStateOf(true)
+        private set
+    var fxStars by mutableStateOf(true)
+        private set
+    var fxTwinkle by mutableStateOf(true)
+        private set
+    var fxGlow by mutableStateOf(true)
+        private set
+    var fxSheen by mutableStateOf(true)
+        private set
+    var fxPulse by mutableStateOf(true)
+        private set
+    var fxIdle by mutableStateOf(true)
+        private set
+    var fxDockSpin by mutableStateOf(false)
+        private set
+    var fxProfileRingSpin by mutableStateOf(true)
+        private set
+    var fxReflection by mutableStateOf(true)
+        private set
+    var fxMotion by mutableStateOf(true)
+        private set
+    var fxAmbientLoops by mutableStateOf(true)
+        private set
+    var desktopThemePreset by mutableStateOf("")
+        private set
     var waveFresh by mutableStateOf(true)
         private set
     var haptics by mutableStateOf(true)
@@ -232,6 +311,11 @@ object Prefs {
         offline = sp.getBoolean("offline", false)
         offlineManual = sp.getBoolean("offline_manual", offline)
         autoOffline = sp.getBoolean("auto_offline", true)
+        batterySaver = sp.getBoolean("battery_saver", false)
+        autoBatterySaver = sp.getBoolean("auto_battery_saver", false)
+        BatterySaver.refreshFast(manual = batterySaver, auto = autoBatterySaver)
+        waveHideLiked = sp.getBoolean("wave_hide_liked", false)
+        soundprintExpanded = sp.getBoolean("soundprint_expanded", true)
         language = sp.getString("language", "system") ?: "system"
         hideTitleArtists = sp.getBoolean("hide_title_artists", true)
         videoOrder = VideoCovers.order(sp.getString("video_kind_order", null))
@@ -245,13 +329,23 @@ object Prefs {
             runCatching { kotlinx.serialization.json.Json.decodeFromString(PresencePreferences.serializer(), saved) }.getOrNull()
         } ?: PresencePreferences()
         lyricsWords = sp.getBoolean("lyrics_words", true)
+        lyricsHighlight = sp.getString("lyrics_highlight", null)
+            ?.takeIf { it in listOf("letter", "word", "line") }
+            ?: if (lyricsWords) "word" else "line"
+        lyricsWords = lyricsHighlight != "line"
+        trackHighlightColor = sp.getString("track_highlight_color", "genre")
+            ?.takeIf { it in listOf("genre", "accent", "none") } ?: "genre"
         normalizeVolume = sp.getBoolean("normalize_volume", false)
+        EqLive.publishNormalize(normalizeVolume)
         skipEdgeSilence = sp.getBoolean("skip_edge_silence", false)
         immersiveArtwork = sp.getBoolean("immersive_artwork", false)
         backgroundImage = sp.getString("background_image", null)?.takeIf { fileExists(it) }
         backgroundBlur = sp.getBoolean("background_blur", true)
         backgroundDim = sp.getFloat("background_dim", 0.6f)
         backgroundBlurRadius = sp.getFloat("background_blur_radius", 28f)
+        playerBackgroundImage = sp.getBoolean("player_background_image", true)
+        playerBackgroundDim = sp.getFloat("player_background_dim", -1f)
+        playerBackgroundBlurRadius = sp.getFloat("player_background_blur_radius", -1f)
         textColor = sp.getInt("text_color", 0)
         headerAlpha = sp.getFloat("header_alpha", 1f)
         footerAlpha = sp.getFloat("footer_alpha", 1f)
@@ -276,13 +370,26 @@ object Prefs {
         eqEnabled = sp.getBoolean("eq_enabled", false)
         eqGains = EqCurve.bandGains((sp.getString("eq_gains", "") ?: "").split(',').mapNotNull { it.trim().toDoubleOrNull() }).toList()
         eqPresetId = sp.getString("eq_preset_id", EqPresets.FLAT)?.takeIf { it.isNotBlank() } ?: EqPresets.FLAT
-        eqPreamp = sp.getString("eq_preamp", "")?.toDoubleOrNull()?.takeIf { it.isFinite() }
+        eqPreamp = when (val raw = sp.getString("eq_preamp", null)) {
+            "auto" -> null
+            null, "" -> 0.0
+            else -> raw.toDoubleOrNull()?.takeIf { it.isFinite() } ?: 0.0
+        }
         eqCustom = sp.getString("eq_custom", "") ?: ""
+        fxAudioEnabled = sp.getBoolean("fx_audio_enabled", false)
+        fxAudioPreset = sp.getString("fx_audio_preset", SoundFxPresets.OFF) ?: SoundFxPresets.OFF
+        fxReverb = sp.getFloat("fx_audio_reverb", 0f).coerceIn(0f, 1f)
+        fxRoom = sp.getFloat("fx_audio_room", 0.5f).coerceIn(0f, 1f)
+        fxWarmth = sp.getFloat("fx_audio_warmth", 0.55f).coerceIn(0f, 1f)
+        fxEightD = sp.getBoolean("fx_audio_eight_d", false)
+        fxEightDHz = sp.getFloat("fx_audio_eight_d_hz", 0.15f).coerceIn(0.05f, 0.5f)
+        fxBassDb = sp.getFloat("fx_audio_bass_db", 0f).coerceIn(0f, 12f)
         val legacyEq = if (!sp.contains("eq_gains") && (sp.contains("eq_bands") || sp.contains("eq_user") || sp.contains("eq_preset"))) {
             EqLegacy(sp.getInt("eq_preset", -1), sp.getString("eq_bands", "") ?: "", sp.getString("eq_user", "") ?: "")
         } else {
             null
         }
+        keepPlayerAwake = sp.getBoolean("keep_player_awake", false)
         streamDebug = sp.getBoolean("stream_debug", false)
         prefetchWifiOnly = sp.getBoolean("prefetch_wifi_only", false)
         streamTags = sp.getBoolean("stream_tags", false)
@@ -304,6 +411,7 @@ object Prefs {
         crossfadeSeconds = sp.getInt("crossfade_seconds", 3).coerceIn(1, 30)
         launcherIcon = sp.getString("launcher_icon", "") ?: ""
         ymToken = sp.getString("ym_token", "") ?: ""
+        vkToken = sp.getString("vk_token", "") ?: ""
         scWebToken = sp.getString("sc_web_token", "") ?: ""
         spotifyToken = sp.getString("sp_token", "") ?: ""
         spotifyTokenUntil = sp.getLong("sp_token_until", 0L)
@@ -314,6 +422,25 @@ object Prefs {
         audioOutput = sp.getString("audio_output", "auto") ?: "auto"
         siblingShare = sp.getBoolean("sibling_share", true)
         effects = sp.getString("effects", "auto") ?: "auto"
+        fxCustom = sp.getBoolean("fx_custom", false)
+        fxBlur = sp.getBoolean("fx_blur", true)
+        if (!fxCustom && effects in listOf("balance", "light", "off")) fxBlur = false
+        fxBlurStrength = sp.getFloat("fx_blur_strength", 1f).coerceIn(0.25f, 1.5f)
+        fxOrbs = sp.getInt("fx_orbs", 3).coerceIn(0, 3)
+        fxDrift = sp.getBoolean("fx_drift", true)
+        fxStars = sp.getBoolean("fx_stars", true)
+        fxTwinkle = sp.getBoolean("fx_twinkle", true)
+        fxGlow = sp.getBoolean("fx_glow", true)
+        fxSheen = sp.getBoolean("fx_sheen", true)
+        fxPulse = sp.getBoolean("fx_pulse", true)
+        fxIdle = sp.getBoolean("fx_idle", true)
+        fxDockSpin = sp.getBoolean("fx_dock_spin", false)
+        fxProfileRingSpin = sp.getBoolean("fx_profile_ring_spin", true)
+        fxReflection = sp.getBoolean("fx_reflection", true)
+        fxMotion = sp.getBoolean("fx_motion", true)
+        fxAmbientLoops = sp.getBoolean("fx_ambient_loops", true)
+        if (!fxCustom && effects in listOf("light", "off")) fxAmbientLoops = false
+        desktopThemePreset = sp.getString("desktop_theme_preset", "") ?: ""
         waveFresh = sp.getBoolean("wave_fresh", true)
         haptics = sp.getBoolean("haptics", true)
         storageFirst = sp.getBoolean("storage_first", true)
@@ -324,11 +451,209 @@ object Prefs {
             sp.edit().remove("eq_preset").remove("eq_bands").remove("eq_user").remove("eq_hidden").apply()
         }
         EqLive.publish(eqEnabled, eqGains, eqPreamp)
+        publishSoundFx()
     }
 
     fun changeEffects(value: String) {
         effects = value
-        sp.edit().putString("effects", value).apply()
+        fxCustom = false
+        sp.edit().putString("effects", value).putBoolean("fx_custom", false).apply()
+    }
+
+    fun restoreFx(
+        mode: String,
+        custom: Boolean,
+        blur: Boolean,
+        blurStrength: Float,
+        orbs: Int,
+        drift: Boolean,
+        stars: Boolean,
+        twinkle: Boolean,
+        glow: Boolean,
+        sheen: Boolean,
+        pulse: Boolean,
+        idle: Boolean,
+        dockSpin: Boolean,
+        profileRingSpin: Boolean,
+        reflection: Boolean,
+        motion: Boolean,
+        ambientLoops: Boolean = true,
+    ) {
+        val safeMode = mode.takeIf { it in listOf("auto", "max", "balance", "light", "off") } ?: "auto"
+        val safeBlur = if (!custom && safeMode in listOf("balance", "light", "off")) false else blur
+        val safeAmbient = if (!custom && safeMode in listOf("light", "off")) false else ambientLoops
+        val safeStrength = if (blurStrength.isFinite()) blurStrength.coerceIn(0.25f, 1.5f) else 1f
+        effects = safeMode
+        fxCustom = custom
+        fxBlur = safeBlur
+        fxBlurStrength = safeStrength
+        fxOrbs = orbs.coerceIn(0, 3)
+        fxDrift = drift
+        fxStars = stars
+        fxTwinkle = twinkle
+        fxGlow = glow
+        fxSheen = sheen
+        fxPulse = pulse
+        fxIdle = idle
+        fxDockSpin = dockSpin
+        fxProfileRingSpin = profileRingSpin
+        fxReflection = reflection
+        fxMotion = motion
+        fxAmbientLoops = safeAmbient
+        sp.edit()
+            .putString("effects", effects)
+            .putBoolean("fx_custom", fxCustom)
+            .putBoolean("fx_blur", fxBlur)
+            .putFloat("fx_blur_strength", fxBlurStrength)
+            .putInt("fx_orbs", fxOrbs)
+            .putBoolean("fx_drift", fxDrift)
+            .putBoolean("fx_stars", fxStars)
+            .putBoolean("fx_twinkle", fxTwinkle)
+            .putBoolean("fx_glow", fxGlow)
+            .putBoolean("fx_sheen", fxSheen)
+            .putBoolean("fx_pulse", fxPulse)
+            .putBoolean("fx_idle", fxIdle)
+            .putBoolean("fx_dock_spin", fxDockSpin)
+            .putBoolean("fx_profile_ring_spin", fxProfileRingSpin)
+            .putBoolean("fx_reflection", fxReflection)
+            .putBoolean("fx_motion", fxMotion)
+            .putBoolean("fx_ambient_loops", fxAmbientLoops)
+            .apply()
+    }
+
+    fun applyFxPreset(
+        mode: String,
+        blur: Boolean,
+        blurStrength: Float,
+        orbs: Int,
+        drift: Boolean,
+        stars: Boolean,
+        twinkle: Boolean,
+        glow: Boolean,
+        sheen: Boolean,
+        pulse: Boolean,
+        idle: Boolean,
+        dockSpin: Boolean,
+        profileRingSpin: Boolean,
+        reflection: Boolean,
+        motion: Boolean,
+        ambientLoops: Boolean = true,
+    ) {
+        restoreFx(
+            mode = mode,
+            custom = false,
+            blur = blur,
+            blurStrength = blurStrength,
+            orbs = orbs,
+            drift = drift,
+            stars = stars,
+            twinkle = twinkle,
+            glow = glow,
+            sheen = sheen,
+            pulse = pulse,
+            idle = idle,
+            dockSpin = dockSpin,
+            profileRingSpin = profileRingSpin,
+            reflection = reflection,
+            motion = motion,
+            ambientLoops = ambientLoops,
+        )
+    }
+
+    private fun markFxCustom(edit: KvEditor) {
+        fxCustom = true
+        edit.putBoolean("fx_custom", true).apply()
+    }
+
+    fun changeFxBlur(value: Boolean) {
+        fxBlur = value
+        markFxCustom(sp.edit().putBoolean("fx_blur", value))
+    }
+
+    fun changeFxBlurStrength(value: Float) {
+        val v = value.coerceIn(0.25f, 1.5f)
+        fxBlurStrength = v
+        markFxCustom(sp.edit().putFloat("fx_blur_strength", v))
+    }
+
+    fun changeFxOrbs(value: Int) {
+        val v = value.coerceIn(0, 3)
+        fxOrbs = v
+        markFxCustom(sp.edit().putInt("fx_orbs", v))
+    }
+
+    fun changeFxDrift(value: Boolean) {
+        fxDrift = value
+        markFxCustom(sp.edit().putBoolean("fx_drift", value))
+    }
+
+    fun changeFxStars(value: Boolean) {
+        fxStars = value
+        markFxCustom(sp.edit().putBoolean("fx_stars", value))
+    }
+
+    fun changeFxTwinkle(value: Boolean) {
+        fxTwinkle = value
+        markFxCustom(sp.edit().putBoolean("fx_twinkle", value))
+    }
+
+    fun changeFxGlow(value: Boolean) {
+        fxGlow = value
+        markFxCustom(sp.edit().putBoolean("fx_glow", value))
+    }
+
+    fun changeFxSheen(value: Boolean) {
+        fxSheen = value
+        markFxCustom(sp.edit().putBoolean("fx_sheen", value))
+    }
+
+    fun changeFxPulse(value: Boolean) {
+        fxPulse = value
+        markFxCustom(sp.edit().putBoolean("fx_pulse", value))
+    }
+
+    fun changeFxIdle(value: Boolean) {
+        fxIdle = value
+        markFxCustom(sp.edit().putBoolean("fx_idle", value))
+    }
+
+    fun changeFxDockSpin(value: Boolean) {
+        fxDockSpin = value
+        markFxCustom(sp.edit().putBoolean("fx_dock_spin", value))
+    }
+
+    fun changeFxProfileRingSpin(value: Boolean) {
+        fxProfileRingSpin = value
+        markFxCustom(sp.edit().putBoolean("fx_profile_ring_spin", value))
+    }
+
+    fun changeTrackHighlightColor(value: String) {
+        if (value !in listOf("genre", "accent", "none")) return
+        trackHighlightColor = value
+        sp.edit().putString("track_highlight_color", value).apply()
+    }
+
+    fun changeFxReflection(value: Boolean) {
+        fxReflection = value
+        markFxCustom(sp.edit().putBoolean("fx_reflection", value))
+    }
+
+    fun changeFxMotion(value: Boolean) {
+        fxMotion = value
+        markFxCustom(sp.edit().putBoolean("fx_motion", value))
+    }
+
+    fun changeFxAmbientLoops(value: Boolean) {
+        fxAmbientLoops = value
+        markFxCustom(sp.edit().putBoolean("fx_ambient_loops", value))
+    }
+
+    fun effectiveAmbientLoops(): Boolean =
+        !BatterySaver.active && if (fxCustom) fxAmbientLoops else effects !in listOf("light", "off")
+
+    fun changeDesktopThemePreset(value: String) {
+        desktopThemePreset = value
+        sp.edit().putString("desktop_theme_preset", value).apply()
     }
 
     fun changeShuffleOn(value: Boolean) {
@@ -433,6 +758,11 @@ object Prefs {
         sp.edit().putString("ym_token", ymToken).apply()
     }
 
+    fun changeVkToken(value: String) {
+        vkToken = value.trim()
+        sp.edit().putString("vk_token", vkToken).apply()
+    }
+
     fun changeScWebToken(value: String) {
         scWebToken = value.trim()
         sp.edit().putString("sc_web_token", scWebToken).apply()
@@ -483,7 +813,8 @@ object Prefs {
     fun changeAccent(value: Int) {
         accent = value
         accent2 = 0
-        sp.edit().putInt("accent", value).putInt("accent2", 0).apply()
+        desktopThemePreset = ""
+        sp.edit().putInt("accent", value).putInt("accent2", 0).putString("desktop_theme_preset", "").apply()
     }
 
     fun changeAccentGradient(first: Int, second: Int) {
@@ -505,7 +836,13 @@ object Prefs {
     fun changeBackgroundColors(first: Int, second: Int) {
         bgColor1 = first
         bgColor2 = 0
-        sp.edit().putInt("bg_color1", first).putInt("bg_color2", 0).apply()
+        desktopThemePreset = ""
+        sp.edit().putInt("bg_color1", first).putInt("bg_color2", 0).putString("desktop_theme_preset", "").apply()
+    }
+
+    fun changeKeepPlayerAwake(value: Boolean) {
+        keepPlayerAwake = value
+        sp.edit().putBoolean("keep_player_awake", value).apply()
     }
 
     fun changeStreamDebug(value: Boolean) {
@@ -627,6 +964,7 @@ object Prefs {
             eqPreamp = sp.getString("eq_preamp", "")?.toDoubleOrNull()?.takeIf { it.isFinite() }
         } else return
         EqLive.publish(eqEnabled, eqGains, eqPreamp)
+        publishSoundFx()
     }
 
     fun bindTrackEq(urn: String, bind: Boolean) {
@@ -656,6 +994,7 @@ object Prefs {
         eqEnabled = on
         if (!trackEqActive) sp.edit().putBoolean("eq_enabled", on).apply()
         EqLive.publish(eqEnabled, eqGains, eqPreamp)
+        publishSoundFx()
     }
 
     fun changeEqCurve(gains: List<Double>, presetId: String, preamp: Double?) {
@@ -667,9 +1006,90 @@ object Prefs {
         if (!trackEqActive) sp.edit()
             .putString("eq_gains", g.joinToString(","))
             .putString("eq_preset_id", presetId)
-            .putString("eq_preamp", pre?.toString() ?: "")
+            .putString("eq_preamp", pre?.toString() ?: "auto")
             .apply()
         EqLive.publish(eqEnabled, g, pre)
+    }
+
+    fun publishSoundFx() {
+        SoundFxLive.publish(
+            SoundFxParams(
+                enabled = star && fxAudioEnabled,
+                reverb = fxReverb,
+                room = fxRoom,
+                warmth = fxWarmth,
+                eightD = fxEightD,
+                eightDHz = fxEightDHz,
+                bassDb = fxBassDb,
+            ),
+        )
+    }
+
+    fun changeFxAudioEnabled(on: Boolean) {
+        fxAudioEnabled = on
+        sp.edit().putBoolean("fx_audio_enabled", on).apply()
+        publishSoundFx()
+    }
+
+    fun applyFxAudioPreset(id: String) {
+        val spec = SoundFxPresets.byId(id) ?: return
+        val enabled = id != SoundFxPresets.OFF
+        fxAudioPreset = id
+        fxAudioEnabled = enabled
+        fxReverb = spec.reverb
+        fxRoom = spec.room
+        fxWarmth = spec.warmth
+        fxEightD = spec.eightD
+        fxEightDHz = spec.eightDHz
+        fxBassDb = spec.bassDb
+        sp.edit()
+            .putString("fx_audio_preset", id)
+            .putBoolean("fx_audio_enabled", enabled)
+            .putFloat("fx_audio_reverb", fxReverb)
+            .putFloat("fx_audio_room", fxRoom)
+            .putFloat("fx_audio_warmth", fxWarmth)
+            .putBoolean("fx_audio_eight_d", fxEightD)
+            .putFloat("fx_audio_eight_d_hz", fxEightDHz)
+            .putFloat("fx_audio_bass_db", fxBassDb)
+            .apply()
+        if (spec.rate != null) {
+            changePlaybackRate(spec.rate)
+            changePitchMode(SpeedPitch.MODE_AUTO)
+        } else if (id == SoundFxPresets.OFF) {
+            changePlaybackRate(SpeedPitch.RATE_DEFAULT)
+            changePitchMode(SpeedPitch.MODE_AUTO)
+            changePitchSemitones(0f)
+        }
+        publishSoundFx()
+    }
+
+    fun updateFxAudio(
+        reverb: Float = fxReverb,
+        room: Float = fxRoom,
+        warmth: Float = fxWarmth,
+        eightD: Boolean = fxEightD,
+        eightDHz: Float = fxEightDHz,
+        bassDb: Float = fxBassDb,
+    ) {
+        fxReverb = reverb.coerceIn(0f, 1f)
+        fxRoom = room.coerceIn(0f, 1f)
+        fxWarmth = warmth.coerceIn(0f, 1f)
+        fxEightD = eightD
+        fxEightDHz = eightDHz.coerceIn(0.05f, 0.5f)
+        fxBassDb = bassDb.coerceIn(0f, 12f)
+        fxAudioPreset = SoundFxPresets.CUSTOM
+        if (!fxAudioEnabled) fxAudioEnabled = true
+        sp.edit()
+            .putBoolean("fx_audio_enabled", fxAudioEnabled)
+            .putString("fx_audio_preset", fxAudioPreset)
+            .putFloat("fx_audio_reverb", fxReverb)
+            .putFloat("fx_audio_room", fxRoom)
+            .putFloat("fx_audio_warmth", fxWarmth)
+            .putBoolean("fx_audio_eight_d", fxEightD)
+            .putFloat("fx_audio_eight_d_hz", fxEightDHz)
+            .putFloat("fx_audio_bass_db", fxBassDb)
+            .apply()
+        publishSoundFx()
     }
 
     fun changeEqCustom(value: String) {
@@ -687,6 +1107,7 @@ object Prefs {
         if (star != value) QualityLadder.forgetRefusal()
         star = value
         sp.edit().putBoolean("star", value).apply()
+        publishSoundFx()
     }
 
     fun changeCrossfade(value: Boolean) {
@@ -700,12 +1121,23 @@ object Prefs {
     }
 
     private var pinsRevision by mutableIntStateOf(0)
+    private val pinnedCache = HashMap<String, Boolean>()
+    private var pinnedUser: String? = null
+    private val recapJson = kotlinx.serialization.json.Json { ignoreUnknownKeys = true; coerceInputValues = true }
     fun playlistPinned(urn: String): Boolean {
         pinsRevision
-        return sp.getBoolean("playlist_pin_" + userUrn.orEmpty() + "_" + urn, false)
+        val user = userUrn.orEmpty()
+        if (pinnedUser != user) {
+            pinnedCache.clear()
+            pinnedUser = user
+        }
+        return pinnedCache.getOrPut(urn) { sp.getBoolean("playlist_pin_" + user + "_" + urn, false) }
     }
     fun togglePlaylistPin(urn: String) {
-        sp.edit().putBoolean("playlist_pin_" + userUrn.orEmpty() + "_" + urn, !playlistPinned(urn)).apply()
+        val user = userUrn.orEmpty()
+        val next = !playlistPinned(urn)
+        pinnedCache[urn] = next
+        sp.edit().putBoolean("playlist_pin_" + user + "_" + urn, next).apply()
         pinsRevision++
     }
 
@@ -717,6 +1149,37 @@ object Prefs {
     internal fun audioMeasurement(key: String): String? = sp.getString("audio_measure_v1_$key", null)
     internal fun saveAudioMeasurement(key: String, value: String) {
         sp.edit().putString("audio_measure_v1_$key", value).apply()
+    }
+
+    fun lastRecapYear(account: String) = sp.getInt("recap_year_$account", 0)
+
+    fun readRecap(account: String, year: Int): ListeningStats? {
+        if (lastRecapYear(account) != year) return null
+        val data = sp.getString("recap_data_$account", null) ?: return null
+        return runCatching { kotlinx.serialization.json.Json.decodeFromString(ListeningStats.serializer(), data) }.getOrNull()
+    }
+
+    fun cacheRecap(account: String, year: Int, stats: ListeningStats) {
+        val summary = stats.copy(previous = null, timeline = emptyList(), topTracks = stats.topTracks.take(5), topArtists = stats.topArtists.take(1))
+        val data = kotlinx.serialization.json.Json.encodeToString(ListeningStats.serializer(), summary)
+        sp.edit().putString("recap_data_$account", data).putInt("recap_year_$account", year).apply()
+    }
+
+    fun hasSeenRecap(account: String, year: Int) = sp.getInt("recap_seen_$account", 0) == year
+
+    fun markRecapSeen(account: String, year: Int) {
+        sp.edit().putInt("recap_seen_$account", year).apply()
+    }
+
+    fun readRecapFull(account: String, year: Int): RecapResponse? {
+        val data = sp.getString("recap_v2_${account}_$year", null) ?: return null
+        return runCatching { recapJson.decodeFromString(RecapResponse.serializer(), data) }.getOrNull()
+    }
+
+    fun cacheRecapFull(account: String, year: Int, data: RecapResponse) {
+        val encoded = kotlinx.serialization.json.Json.encodeToString(RecapResponse.serializer(), data)
+        val latest = maxOf(lastRecapYear(account), year)
+        sp.edit().putString("recap_v2_${account}_$year", encoded).putInt("recap_year_$account", latest).apply()
     }
 
     fun profileLink(urn: String) = sp.getString("profile_link_$urn", null)
@@ -755,6 +1218,23 @@ object Prefs {
     fun changeBackgroundBlurRadius(value: Float) {
         backgroundBlurRadius = value
         sp.edit().putFloat("background_blur_radius", value).apply()
+    }
+
+    fun changePlayerBackgroundImage(value: Boolean) {
+        playerBackgroundImage = value
+        sp.edit().putBoolean("player_background_image", value).apply()
+    }
+
+    fun changePlayerBackgroundDim(value: Float) {
+        val v = if (value < 0f) -1f else value.coerceIn(0f, 0.95f)
+        playerBackgroundDim = v
+        sp.edit().putFloat("player_background_dim", v).apply()
+    }
+
+    fun changePlayerBackgroundBlurRadius(value: Float) {
+        val v = if (value < 0f) -1f else value.coerceIn(0f, 60f)
+        playerBackgroundBlurRadius = v
+        sp.edit().putFloat("player_background_blur_radius", v).apply()
     }
 
     fun changeHeaderAlpha(value: Float) {
@@ -827,10 +1307,19 @@ object Prefs {
 
     fun changeLyricsWords(value: Boolean) {
         lyricsWords = value
-        sp.edit().putBoolean("lyrics_words", value).apply()
+        lyricsHighlight = if (value) "word" else "line"
+        sp.edit().putBoolean("lyrics_words", value).putString("lyrics_highlight", lyricsHighlight).apply()
+    }
+
+    fun changeLyricsHighlight(value: String) {
+        if (value !in listOf("letter", "word", "line")) return
+        lyricsHighlight = value
+        lyricsWords = value != "line"
+        sp.edit().putString("lyrics_highlight", value).putBoolean("lyrics_words", lyricsWords).apply()
     }
     fun changeNormalizeVolume(value: Boolean) {
         normalizeVolume = value
+        EqLive.publishNormalize(value)
         sp.edit().putBoolean("normalize_volume", value).apply()
     }
 
@@ -857,6 +1346,7 @@ object Prefs {
     fun setOfflineMode(value: Boolean) {
         offline = value
         offlineManual = value
+        Health.kick()
         if (!value) HistoryOutbox.kick()
         sp.edit().putBoolean("offline", value).putBoolean("offline_manual", value).apply()
     }
@@ -870,6 +1360,36 @@ object Prefs {
 
     fun changeAutoOffline(value: Boolean) {
         autoOffline = value
+        Health.kick()
         sp.edit().putBoolean("auto_offline", value).apply()
+    }
+
+    fun changeBatterySaver(value: Boolean) {
+        batterySaver = value
+        BatterySaver.refreshFast(manual = value)
+        sp.edit().putBoolean("battery_saver", value).apply()
+    }
+
+    fun changeAutoBatterySaver(value: Boolean) {
+        autoBatterySaver = value
+        BatterySaver.refreshFast(auto = value)
+        sp.edit().putBoolean("auto_battery_saver", value).apply()
+    }
+
+    fun recognizeHistoryRaw(): String =
+        if (::sp.isInitialized) sp.getString("recognize_history", "") ?: "" else ""
+
+    fun saveRecognizeHistoryRaw(raw: String) {
+        if (::sp.isInitialized) sp.edit().putString("recognize_history", raw).apply()
+    }
+
+    fun changeWaveHideLiked(value: Boolean) {
+        waveHideLiked = value
+        sp.edit().putBoolean("wave_hide_liked", value).apply()
+    }
+
+    fun changeSoundprintExpanded(value: Boolean) {
+        soundprintExpanded = value
+        sp.edit().putBoolean("soundprint_expanded", value).apply()
     }
 }

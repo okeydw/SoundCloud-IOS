@@ -1,6 +1,8 @@
 package com.scd.android
 
 import com.scd.android.ui.R
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -42,7 +44,9 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 private fun Hint(text: String) {
@@ -73,6 +77,8 @@ private fun importError(code: String?): String = when (code) {
     "sp_token" -> stringResource(R.string.import_err_sp_token)
     "sp_not_owned" -> stringResource(R.string.import_err_sp_not_owned)
     "sp_forbidden" -> stringResource(R.string.import_err_sp_forbidden)
+    "vk_token" -> stringResource(R.string.import_err_vk_token)
+    "file" -> stringResource(R.string.import_err_file)
     "nothing" -> stringResource(R.string.import_err_nothing)
     "search" -> stringResource(R.string.import_err_search)
     "unavailable", "parse", "empty" -> stringResource(R.string.import_err_source)
@@ -151,12 +157,46 @@ private fun openInDefaultBrowser(context: android.content.Context, url: String) 
 @Composable
 fun ImportSection(accounts: @Composable () -> Unit) {
     val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
     var link by rememberSaveable { mutableStateOf("") }
     var asPlaylist by rememberSaveable { mutableStateOf(true) }
     var ytSimilar by rememberSaveable { mutableStateOf(false) }
     var download by rememberSaveable { mutableStateOf(true) }
+    var fileAsPlaylist by rememberSaveable { mutableStateOf(true) }
+    var fileDownload by rememberSaveable { mutableStateOf(true) }
+    val defaultFileName = stringResource(R.string.import_file_default_name)
     val kind = Importer.detect(link)
     val busy = Importer.busy
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val loaded = withContext(Dispatchers.IO) {
+                runCatching {
+                    val name = ctx.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                        if (c.moveToFirst()) c.getString(0) else null
+                    }
+                    val content = ctx.contentResolver.openInputStream(uri)?.use { input ->
+                        input.bufferedReader(Charsets.UTF_8).use { reader ->
+                            val buf = CharArray(8192)
+                            val sb = StringBuilder()
+                            while (sb.length < TextListParser.MAX_CHARS) {
+                                val read = reader.read(buf, 0, minOf(buf.size, TextListParser.MAX_CHARS - sb.length))
+                                if (read <= 0) break
+                                sb.append(buf, 0, read)
+                            }
+                            sb.toString()
+                        }
+                    } ?: error("unreadable")
+                    TextListParser.titleFromFileName(name, defaultFileName) to content
+                }.getOrNull()
+            }
+            if (loaded == null) {
+                toast(ctx, R.string.import_err_file)
+            } else {
+                Importer.textFile(ctx, loaded.first, loaded.second, fileAsPlaylist, fileDownload)
+            }
+        }
+    }
     var spotifyLogin by remember { mutableStateOf(false) }
     var pendingSpotify by remember { mutableStateOf<String?>(null) }
     if (spotifyLogin) {
@@ -180,7 +220,7 @@ fun ImportSection(accounts: @Composable () -> Unit) {
         value = link,
         onValueChange = { link = it.trim() },
         singleLine = true,
-        placeholder = { Text("youtube.com/… · open.spotify.com/… · music.yandex.ru/…") },
+        placeholder = { Text("youtube.com/… · open.spotify.com/… · music.yandex.ru/… · vk.com/…") },
         modifier = Modifier.fillMaxWidth(),
     )
     val collection = kind != null && Importer.isCollection(link)
@@ -191,6 +231,7 @@ fun ImportSection(accounts: @Composable () -> Unit) {
             val name = when (kind) {
                 Importer.YOUTUBE -> "YouTube"
                 Importer.SPOTIFY -> "Spotify"
+                Importer.VK -> stringResource(R.string.import_src_vk)
                 else -> stringResource(R.string.import_src_yandex)
             }
             Text(
@@ -202,6 +243,7 @@ fun ImportSection(accounts: @Composable () -> Unit) {
         when (kind) {
             null -> Hint(stringResource(R.string.import_kind_unknown))
             Importer.YANDEX -> Hint(stringResource(R.string.import_kind_yandex))
+            Importer.VK -> Hint(stringResource(R.string.import_kind_vk))
         }
     }
     Spacer(Modifier.height(6.dp))
@@ -244,10 +286,27 @@ fun ImportSection(accounts: @Composable () -> Unit) {
                     }
                 }
                 Importer.YANDEX -> Importer.yandex(ctx, link, Prefs.ymToken.ifBlank { null }, asPlaylist, download)
+                Importer.VK -> Importer.vk(ctx, link, Prefs.vkToken.ifBlank { null }, asPlaylist, download)
             }
         },
         modifier = Modifier.fillMaxWidth(),
     ) { Text(stringResource(R.string.import_start)) }
+
+    Spacer(Modifier.height(20.dp))
+    HorizontalDivider()
+    Spacer(Modifier.height(12.dp))
+    Text(stringResource(R.string.import_file_title), modifier = Modifier.settingsAnchor(stringResource(R.string.import_file_title)), fontWeight = FontWeight.Medium)
+    Hint(stringResource(R.string.import_file_hint))
+    Spacer(Modifier.height(4.dp))
+    RadioRow(fileAsPlaylist, stringResource(R.string.import_dest_playlist_sc)) { fileAsPlaylist = true }
+    RadioRow(!fileAsPlaylist, stringResource(R.string.import_as_downloads)) { fileAsPlaylist = false }
+    if (fileAsPlaylist) CheckRow(fileDownload, stringResource(R.string.import_download_all)) { fileDownload = it }
+    Spacer(Modifier.height(6.dp))
+    OutlinedButton(
+        enabled = !busy,
+        onClick = { filePicker.launch(arrayOf("text/*", "audio/x-mpegurl", "audio/mpegurl", "application/vnd.apple.mpegurl", "*/*")) },
+        modifier = Modifier.fillMaxWidth(),
+    ) { Text(stringResource(R.string.import_file_pick)) }
 
     Spacer(Modifier.height(20.dp))
     HorizontalDivider()
@@ -574,5 +633,152 @@ fun YandexAccountSection() {
         ) { Text(stringResource(R.string.import_acc_forget)) }
     }
     Hint(stringResource(R.string.import_ym_note))
+    ImportProgress()
+}
+
+@Composable
+fun VkAccountSection() {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val busy = Importer.busy
+    val linked = Prefs.vkToken.isNotBlank()
+    var download by rememberSaveable { mutableStateOf(true) }
+    var token by rememberSaveable { mutableStateOf("") }
+    var checking by remember { mutableStateOf(false) }
+    var rejected by remember { mutableStateOf(false) }
+    var awaitingVk by rememberSaveable { mutableStateOf(false) }
+    var webLogin by remember { mutableStateOf(false) }
+
+    LaunchedEffect(linked) {
+        if (!linked) return@LaunchedEffect
+        rejected = ExternalAccounts.checkVk(Prefs.vkToken) == false
+    }
+
+    fun accept(t: String) {
+        if (checking) return
+        checking = true
+        rejected = false
+        scope.launch {
+            when (ExternalAccounts.checkVk(t)) {
+                false -> rejected = true
+                else -> {
+                    Prefs.changeVkToken(t)
+                    token = ""
+                    awaitingVk = false
+                    toast(ctx, R.string.import_vk_login_done)
+                }
+            }
+            checking = false
+        }
+    }
+
+    fun takeVk(fromClipboard: Boolean): Boolean {
+        val clip = (ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager)
+            ?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(ctx)?.toString()
+        val t = VkAuth.tokenFrom(clip)
+        if (t == null) {
+            if (fromClipboard) toast(ctx, R.string.import_vk_paste_fail)
+            return false
+        }
+        token = t
+        accept(t)
+        return true
+    }
+
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    var resumes by remember { mutableStateOf(0) }
+    androidx.compose.runtime.DisposableEffect(lifecycle) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) resumes++
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(resumes) {
+        if (!awaitingVk || linked) return@LaunchedEffect
+        kotlinx.coroutines.delay(500)
+        takeVk(false)
+    }
+
+    if (webLogin) {
+        VkLoginDialog(onDismiss = { webLogin = false }) { t ->
+            webLogin = false
+            token = t
+            accept(t)
+        }
+    }
+
+    if (!linked) {
+        Hint(stringResource(R.string.import_vk_steps))
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            value = token,
+            onValueChange = {
+                token = VkAuth.tokenFrom(it.trim()) ?: it.trim()
+                rejected = false
+            },
+            singleLine = true,
+            isError = rejected,
+            visualTransformation = PasswordVisualTransformation(),
+            placeholder = { Text(stringResource(R.string.import_vk_token)) },
+            modifier = Modifier.fillMaxWidth(),
+        )
+        if (rejected) Text(stringResource(R.string.import_err_vk_token), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+        Spacer(Modifier.height(6.dp))
+        Button(
+            enabled = !busy && !checking,
+            onClick = {
+                if (token.isNotBlank()) {
+                    accept(token)
+                } else {
+                    awaitingVk = true
+                    openInDefaultBrowser(ctx, VkAuth.AUTH_URL)
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(
+                when {
+                    checking -> stringResource(R.string.import_acc_checking)
+                    token.isNotBlank() -> stringResource(R.string.import_vk_use_token)
+                    else -> stringResource(R.string.import_vk_login)
+                },
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        OutlinedButton(
+            enabled = !busy && !checking,
+            onClick = {
+                awaitingVk = false
+                webLogin = true
+            },
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text(stringResource(R.string.import_vk_auto)) }
+        if (awaitingVk) {
+            Hint(stringResource(R.string.import_vk_browser_hint))
+            TextButton(onClick = { takeVk(true) }) { Text(stringResource(R.string.import_vk_paste)) }
+        }
+    } else {
+        AccountCard(ExternalAccounts.vk)
+        if (rejected) Text(stringResource(R.string.import_err_vk_token), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+        CheckRow(download, stringResource(R.string.import_download_all)) { download = it }
+        Button(
+            enabled = !busy,
+            onClick = { Importer.vk(ctx, null, Prefs.vkToken, true, download) },
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text(stringResource(R.string.import_vk_likes)) }
+        Spacer(Modifier.height(6.dp))
+        OutlinedButton(
+            enabled = !busy,
+            onClick = {
+                Prefs.changeVkToken("")
+                VkAuth.forget()
+                ExternalAccounts.forget(ExternalAccounts.VK)
+                rejected = false
+            },
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text(stringResource(R.string.import_acc_forget)) }
+    }
+    Hint(stringResource(R.string.import_vk_note))
     ImportProgress()
 }

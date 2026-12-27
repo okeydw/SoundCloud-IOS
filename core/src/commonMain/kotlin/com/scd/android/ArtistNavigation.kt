@@ -10,12 +10,18 @@ sealed interface ArtistDestination {
     data class Profile(val urn: String) : ArtistDestination
 }
 
-data class TrackArtistLink(val name: String, val destination: ArtistDestination?)
+data class TrackArtistLink(
+    val name: String,
+    val destination: ArtistDestination?,
+    val avatarUrl: String? = null,
+)
+
+private val CREDITED_ROLES = setOf("primary", "co_primary", "co-primary", "featured")
 
 internal fun Track.creditedArtists(): List<EnrichmentArtist> = buildList {
     enrichment?.primary_artist?.let { add(it) }
     enrichment?.participants.orEmpty()
-        .filter { it.role in setOf("primary", "co_primary", "co-primary", "featured") }
+        .filter { it.role in CREDITED_ROLES }
         .forEach { add(it.artist) }
 }.filter { it.name.isNotBlank() }
 
@@ -28,16 +34,27 @@ fun Track.artistLinks(): List<TrackArtistLink> {
         }
         val uploader = user ?: return emptyList()
         if (uploader.username.isBlank()) return emptyList()
-        return listOf(TrackArtistLink(uploader.username, CatalogRepo.scUserUrn(uploader.urn.orEmpty())?.let(ArtistDestination::Profile)))
+        return listOf(
+            TrackArtistLink(
+                uploader.username,
+                CatalogRepo.scUserUrn(uploader.urn.orEmpty())?.let(ArtistDestination::Profile),
+                uploader.avatar_url?.takeIf(String::isNotBlank),
+            ),
+        )
     }
     return artists.distinctBy { it.id.takeIf(String::isNotBlank) ?: it.name.trim().lowercase() }.map { artist ->
         val destination = artist.id.takeIf(String::isNotBlank)?.let(ArtistDestination::Catalog)
             ?: CatalogRepo.scUserUrn(artist.sc_user_id.orEmpty())?.let(ArtistDestination::Profile)
             ?: user?.takeIf { it.username.trim().equals(artist.name.trim(), ignoreCase = true) }
                 ?.urn?.let(CatalogRepo::scUserUrn)?.let(ArtistDestination::Profile)
-        TrackArtistLink(artist.name, destination)
+        val avatar = artist.avatar_url?.takeIf(String::isNotBlank)
+            ?: user?.takeIf { it.username.trim().equals(artist.name.trim(), ignoreCase = true) }
+                ?.avatar_url?.takeIf(String::isNotBlank)
+        TrackArtistLink(artist.name, destination, avatar)
     }
 }
+
+fun List<TrackArtistLink>.navigable(): List<TrackArtistLink> = filter { it.destination != null }
 
 val Track.displayArtist: String
     get() = artistLinks().joinToString(", ") { it.name }

@@ -12,8 +12,15 @@ data class LyricComment(val id: Long, val timestamp: Long? = null, val body: Str
 data class LyricCommentsPage(val collection: List<LyricComment> = emptyList(), val has_more: Boolean = false)
 
 @Serializable
-data class LyricCandidate(val lrclibId: Long, val artist: String = "", val title: String = "",
-    val syncedLrc: String? = null, val plainText: String? = null)
+data class LyricCandidate(
+    val lrclibId: Long,
+    val artist: String = "",
+    val title: String = "",
+    val album: String? = null,
+    val durationSec: Long? = null,
+    val syncedLrc: String? = null,
+    val plainText: String? = null,
+)
 
 @Serializable
 data class LyricCandidates(val candidates: List<LyricCandidate> = emptyList())

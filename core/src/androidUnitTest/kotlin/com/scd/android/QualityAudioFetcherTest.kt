@@ -41,6 +41,19 @@ class QualityAudioFetcherTest {
         }
     }
 
+    @Test fun storageFirstTriesUnknownQualityBeforeStreamAndKeepsRequestedTier() = runBlocking {
+        for (quality in listOf("hq", "sq")) {
+            val asked = mutableListOf<String>()
+            val got = fetcher { url ->
+                asked += url
+                response(url, if (url == stored) quality else "hq")
+            }.fetch(listOf(base), listOf(stored), null, Quality.HQ, storageFirst = true)
+            assertEquals(Quality.HQ, got?.tier)
+            assertEquals(stored, asked.first())
+            assertEquals(if (quality == "hq") 1 else 2, asked.size)
+        }
+    }
+
     @After fun reset() = QualityLadder.forgetRefusal()
 
     @Test fun uqUsesStreamingAndNeverDownload() = runBlocking {
@@ -89,6 +102,27 @@ class QualityAudioFetcherTest {
         assertEquals(Quality.HQ, got?.tier)
         assertTrue(asked.first().endsWith("quality=uq"))
         assertEquals(stored, asked.last())
+    }
+
+    @Test fun missingStreamChecksStorageBeforeOtherRelaysAndMetadata() = runBlocking {
+        val asked = mutableListOf<String>()
+        val got = fetcher { url ->
+            asked += url
+            if (url == stored) response(url, "hq") else response(url, null, 404)
+        }.fetch(listOf(base, mirror), listOf(stored), null, Quality.HQ)
+        assertEquals(Quality.HQ, got?.tier)
+        assertEquals(listOf("$base?hq=true&quality=hq", stored), asked)
+    }
+
+    @Test fun lowerQualityStorageIsRetainedWithoutFetchingTheFileTwice() = runBlocking {
+        val asked = mutableListOf<String>()
+        val got = fetcher { url ->
+            asked += url
+            if (url == stored) response(url, "sq") else response(url, null, 404)
+        }.fetch(listOf(base, mirror), listOf(stored), null, Quality.HQ)
+        assertEquals(Quality.SQ, got?.tier)
+        assertEquals(1, asked.count { it == stored })
+        assertTrue(asked.any { it.startsWith(mirror) })
     }
 
     @Test fun downloadCandidatesKeepTheirActualTier() = runBlocking {

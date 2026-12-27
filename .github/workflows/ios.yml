@@ -3,15 +3,17 @@ name: iOS
 on:
   workflow_dispatch:
   push:
-    branches: [dev/ios, main]
+    branches: [dev/ios, main, crates/ios]
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   ipa:
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[ipa]')
     runs-on: macos-15
+    env:
+      GRADLE_OPTS: -Dorg.gradle.jvmargs=-Xmx8g -Dorg.gradle.workers.max=1
     steps:
       - uses: actions/checkout@v4
 
@@ -23,7 +25,29 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Tools
-        run: brew install xcodegen ldid
+        run: |
+          for tool in xcodegen ldid cmake ninja; do
+            command -v "$tool" >/dev/null || brew install "$tool"
+          done
+          echo "LIBCLANG_PATH=$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain/usr/lib" >> "$GITHUB_ENV"
+          rustup toolchain install 1.99.1 --profile minimal
+          rustup target add --toolchain 1.99.1 aarch64-apple-ios aarch64-apple-ios-sim
+
+      - name: Core migration tests
+        run: cargo +1.99.1 test --locked --manifest-path native/core/Cargo.toml --lib
+
+      - name: Restore Discord framework for this private build
+        env:
+          SCD_IOS_SDK_048: ${{ secrets.SCD_IOS_SDK_048 }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = "okeydw/SoundCloud-Android-dev" || test "$GITHUB_REPOSITORY" = "okeydw/SoundCloud-IOS"
+          expanded="$RUNNER_TEMP/scd-ios-sdk.zip"
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -md sha256 -pass env:SCD_IOS_SDK_048 -in .github/ci/discord-ios-048.enc -out "$expanded"
+          echo "99bc6b3597d31eb332f7d46128b3ae4f1f7a39d340be9d8516b79fce2a9ecbc7  $expanded" | shasum -a 256 -c -
+          mkdir -p vendor/discord-social-sdk
+          unzip -q "$expanded" -d vendor/discord-social-sdk
+          chmod +x vendor/discord-social-sdk/discord_partner_sdk.xcframework/ios-arm64/discord_partner_sdk.framework/discord_partner_sdk
 
       - name: Generate Xcode project
         working-directory: iosApp
@@ -49,6 +73,12 @@ jobs:
         run: |
           VERSION=$(./gradlew -q :app:printVersionName | tail -n 1)
           APP=build/ios/Build/Products/Release-iphoneos/SoundCloud.app
+          framework="$APP/Frameworks/discord_partner_sdk.framework/discord_partner_sdk"
+          test -s "$framework"
+          otool -l "$APP/SoundCloud" | awk '$1 == "cmd" {r=($2 == "LC_RPATH")} r && $1 == "path" && $2 == "/usr/lib/swift" {found=1} END {exit !found}'
+          otool -L "$APP/SoundCloud" | grep -F '@rpath/discord_partner_sdk.framework/discord_partner_sdk'
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Info.plist")" = "$VERSION"
+          ldid -S "$framework"
           ldid -SiosApp/SoundCloudWidget.entitlements "$APP/PlugIns/SoundCloudWidget.appex/SoundCloudWidget"
           ldid -SiosApp/SoundCloud.entitlements "$APP/SoundCloud"
           rm -rf Payload && mkdir Payload && cp -R "$APP" Payload/
@@ -100,7 +130,26 @@ jobs:
               print('::' + kind + ' title=iOS build ' + str(n + 1) + '::' + esc(c))
           PY
 
+      - name: Upload packages to dev prerelease
+        if: github.repository == 'okeydw/SoundCloud-Android-dev' && github.ref == 'refs/heads/crates/ios'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          plist=Payload/SoundCloud.app/Info.plist
+          version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist")
+          build=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$plist")
+          asset="$RUNNER_TEMP/SoundCloud-iOS-$version-build.$build.ipa"
+          cp "SoundCloud-iOS-$version.ipa" "$asset"
+          tag="$version-build.$build"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$tag" "$asset" --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$tag" "$asset" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "SoundCloud $version (build $build)" --notes "iOS: playback recovery, crossfade, audio settings and network diagnostics."
+          fi
+
       - uses: actions/upload-artifact@v4
+        if: github.ref != 'refs/heads/crates/ios'
         with:
           name: ios-ipa
           path: |

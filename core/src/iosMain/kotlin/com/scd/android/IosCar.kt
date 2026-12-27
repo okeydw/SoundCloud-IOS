@@ -37,6 +37,31 @@ object IosCar {
         checkRoute()
     }
 
+    suspend fun runAutomation(player: QueuePlayer): Boolean {
+        if (!Prefs.carAutoplay || Api.sessionId == null) return false
+        start(player)
+        val route = withTimeoutOrNull(5_000L) {
+            var id = output()?.first
+            while (id == null || CarScenarios.forDevice(id) == null) {
+                delay(200)
+                id = output()?.first
+            }
+            id
+        } ?: return false
+        if (!Prefs.carAutoplay || Api.sessionId == null) return false
+        if (routeId != route) {
+            pending?.cancel()
+            routeId = route
+            device = output()
+            EqPresets.restoreCar()
+            connect(route, player)
+        } else if (pending?.isActive != true && !player.playWhenReady) {
+            connect(route, player)
+        }
+        pending?.join()
+        return Prefs.carAutoplay && output()?.first == route && player.itemCount > 0
+    }
+
     fun disable() {
         pending?.cancel()
         EqPresets.restoreCar()

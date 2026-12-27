@@ -65,7 +65,12 @@ fun GlassLyricsSheet(urn: String, controller: QueuePlayer, onClose: () -> Unit) 
     Dialog(onDismissRequest = onClose, properties = fullscreenDialogProperties()) {
         Box(Modifier.fillMaxSize()) {
             LyricsVideoBackground(urn, Modifier.matchParentSize(), if (p.text.red > 0.5f) androidx.compose.ui.graphics.Color.Black else androidx.compose.ui.graphics.Color.White) {
-                ArtBackdrop(art, rememberArtColor(art))
+                ArtBackdrop(
+                    glow = if (p.useArtworkTint) rememberArtColor(art) else null,
+                    showBackgroundImage = Prefs.playerBackgroundImage,
+                    backgroundBlurRadiusOverride = if (Prefs.playerBackgroundImage) Prefs.effectivePlayerBgBlurRadius else null,
+                    backgroundDimOverride = if (Prefs.playerBackgroundImage) Prefs.effectivePlayerBgDim else null,
+                )
             }
             Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars)) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -118,8 +123,9 @@ fun GlassLyricsSheet(urn: String, controller: QueuePlayer, onClose: () -> Unit) 
 @Composable
 private fun GlassSyncedLyrics(lines: List<LyricLine>, controller: QueuePlayer, timing: Int) {
     val p = LocalGlass.current
-    val current by remember(lines, timing) {
-        derivedStateOf { lines.indexOfLast { it.timeMs <= NowPlaying.position - timing }.coerceAtLeast(0) }
+    val posState = rememberLyricPositionState(controller)
+    val current by remember(lines, timing, posState) {
+        derivedStateOf { lines.indexOfLast { it.timeMs <= posState.value - timing }.coerceAtLeast(0) }
     }
     val state = rememberLazyListState()
     LaunchedEffect(current) { state.animateScrollToItem((current - 2).coerceAtLeast(0)) }
@@ -129,7 +135,7 @@ private fun GlassSyncedLyrics(lines: List<LyricLine>, controller: QueuePlayer, t
         contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 40.dp, bottom = 240.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
-        itemsIndexed(lines, key = { i, l -> "$i:${l.timeMs}" }) { i, line ->
+        itemsIndexed(lines, key = { i, l -> "$i:${l.timeMs}" }, contentType = { _, _ -> "lyric" }) { i, line ->
             val active = i == current
             val scale by animateFloatAsState(if (active) 1.02f else 1f, tween(420, easing = EaseApple), label = "lyricScale")
             val alpha by animateFloatAsState(
@@ -142,29 +148,48 @@ private fun GlassSyncedLyrics(lines: List<LyricLine>, controller: QueuePlayer, t
                 label = "lyricAlpha",
             )
             val shift by animateFloatAsState(if (active) 0f else if (i < current) -4f else 4f, tween(420, easing = EaseApple), label = "lyricShift")
-            Text(
-                lyricText(line, lines.getOrNull(i + 1)?.timeMs, active, timing, p.text),
-                style = GlassType.section.copy(
-                    fontSize = 26.sp,
-                    lineHeight = 32.sp,
-                    fontWeight = FontWeight.Black,
-                    shadow = if (active) Shadow(p.glowStrong, blurRadius = 28f) else null,
-                ),
-                color = p.text,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .graphicsLayer {
-                        transformOrigin = TransformOrigin(0f, 0.5f)
-                        scaleX = scale
-                        scaleY = scale
-                        this.alpha = alpha
-                        translationY = shift.dp.toPx()
-                    }
-                    .clip(RoundedCornerShape(10.dp))
-                    .clickable { controller.seekTo((line.timeMs + timing).coerceAtLeast(0L)) },
+            val style = GlassType.section.copy(
+                fontSize = 26.sp,
+                lineHeight = 32.sp,
+                fontWeight = FontWeight.Black,
+                shadow = if (active) Shadow(p.glowStrong, blurRadius = 28f) else null,
             )
+            val mod = Modifier
+                .fillMaxWidth()
+                .graphicsLayer {
+                    transformOrigin = TransformOrigin(0f, 0.5f)
+                    scaleX = scale
+                    scaleY = scale
+                    this.alpha = alpha
+                    translationY = shift.dp.toPx()
+                }
+                .clip(RoundedCornerShape(10.dp))
+                .clickable { controller.seekTo((line.timeMs + timing).coerceAtLeast(0L)) }
+            if (active) {
+                ActiveGlassLyricText(line, lines.getOrNull(i + 1)?.timeMs, timing, p.text, posState, style, mod)
+            } else {
+                Text(line.text.ifBlank { "♪" }, style = style, color = p.text, modifier = mod)
+            }
         }
     }
+}
+
+@Composable
+private fun ActiveGlassLyricText(
+    line: LyricLine,
+    next: Long?,
+    timing: Int,
+    color: androidx.compose.ui.graphics.Color,
+    posState: androidx.compose.runtime.State<Long>,
+    style: androidx.compose.ui.text.TextStyle,
+    modifier: Modifier,
+) {
+    Text(
+        lyricText(line, next, true, timing, color, posState.value),
+        style = style,
+        color = color,
+        modifier = modifier,
+    )
 }
 
 @Composable
@@ -176,6 +201,9 @@ fun GlassSettingsSkin(content: @Composable () -> Unit) {
             row = { icon, title, subtitle, onClick -> SettingsGlassRow(icon, title, subtitle, onClick) },
             equalizer = { GlassEqualizer(onClose = null) },
             footerAlpha = false,
+            searchField = { query, onChange, placeholder, onSearch ->
+                GlassSearchField(query, onChange, placeholder, onSearch, Modifier.padding(bottom = 4.dp))
+            },
         )
     }
     CompositionLocalProvider(LocalSettingsSkin provides skin, content = content)

@@ -1,6 +1,8 @@
 package com.scd.android
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
@@ -17,10 +19,13 @@ object NowPlaying {
     var isPlaying by mutableStateOf(false)
     var shuffle by mutableStateOf(false)
     var repeatMode by mutableStateOf(REPEAT_OFF)
-    var position by mutableStateOf(0L)
-    var duration by mutableStateOf(0L)
+    var position by mutableLongStateOf(0L)
+    var duration by mutableLongStateOf(0L)
     var openPlayerRequest by mutableStateOf(false)
+    var finePosition by mutableStateOf(false)
     var autoContinue by mutableStateOf(false)
+    var source by mutableStateOf<String?>(null)
+    var queueRevision by mutableIntStateOf(0)
 }
 
 fun NowPlaying.sync(q: QueuePlayer) {
@@ -36,6 +41,7 @@ fun NowPlaying.sync(q: QueuePlayer) {
         isPlaying = q.isPlaying
         shuffle = ShuffleQueue.active(q)
         repeatMode = q.repeatMode
+        queueRevision++
     }
     WaveState.remember(urn, q.positionMs)
     WaveCache.prefetch(urn, waveformUrl)

@@ -41,6 +41,7 @@ expect object Downloads {
     suspend fun remove(urn: String)
     suspend fun removeAll(urns: Collection<String>)
     fun artPath(urn: String): String?
+    internal suspend fun storeVisualArtwork(track: Track, pinned: Boolean): Boolean
     fun localPath(urn: String): String?
     fun upgradeAll(context: PlatformContext, onResult: (Int) -> Unit)
     suspend fun saveTrackCover(track: Track): Boolean
@@ -48,6 +49,7 @@ expect object Downloads {
 }
 
 expect object StreamInfo {
+    fun badge(urn: String?): String
     fun wasHq(urn: String?): Boolean
 }
 
@@ -79,6 +81,8 @@ expect object Importer {
     val YOUTUBE: String
     val SPOTIFY: String
     val YANDEX: String
+    val VK: String
+    val TEXT: String
     var state: ImportState?
     val busy: Boolean
     fun detect(link: String): String?
@@ -87,6 +91,8 @@ expect object Importer {
     fun youtube(context: PlatformContext, link: String, asPlaylist: Boolean, similar: Boolean = false, download: Boolean = true)
     fun spotify(context: PlatformContext, link: String, asPlaylist: Boolean, download: Boolean)
     fun yandex(context: PlatformContext, link: String?, token: String?, asPlaylist: Boolean, download: Boolean)
+    fun vk(context: PlatformContext, link: String?, token: String?, asPlaylist: Boolean, download: Boolean)
+    fun textFile(context: PlatformContext, title: String, content: String, asPlaylist: Boolean, download: Boolean)
 }
 
 expect suspend fun platformArtHash(track: Track): Long?

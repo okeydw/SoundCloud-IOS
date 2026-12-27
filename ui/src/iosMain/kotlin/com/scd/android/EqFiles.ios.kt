@@ -15,5 +15,9 @@ actual fun rememberEqFilePicker(onText: (String?) -> Unit): () -> Unit {
 }
 
 @Composable
-actual fun rememberEqFileSaver(onDone: (Boolean) -> Unit): (name: String, text: String) -> Unit =
-    { name, text -> IosFiles.share(name, text.encodeToByteArray()) }
+actual fun rememberEqFileSaver(onDone: (Boolean) -> Unit): (name: String, text: String) -> Unit {
+    val latest by rememberUpdatedState(onDone)
+    return { name, text ->
+        latest(runCatching { IosFiles.share(name, text.encodeToByteArray()) }.isSuccess)
+    }
+}

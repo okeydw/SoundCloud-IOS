@@ -21,6 +21,7 @@ private val authPrefixes = listOf(
 )
 
 fun isAuthPage(host: String, path: String): Boolean {
+    if (host == "w.soundcloud.com") return path.substringBefore('?').removeSuffix("/") != "/player"
     if (host != "soundcloud.com" && host != "www.soundcloud.com" && host != "m.soundcloud.com" &&
         host != "on.soundcloud.com"
     ) return true
@@ -42,9 +43,7 @@ fun isNewerVersion(latest: String, current: String): Boolean {
 
 fun Track.artModel(size: String = "t500x500"): Any? {
     TrackVisuals.revision(urn)
-    return Downloads.artPath(urn)?.let { "file://$it" } ?: if (urn.startsWith("youtube:tracks:")) {
-        artwork_url?.takeIf { it.startsWith("https://") } ?: VideoCovers.thumbnails(this).lastOrNull()
-    } else Api.artworkUrl(artwork_url, size)
+    return Downloads.artPath(urn)?.let { "file://$it" } ?: VideoCovers.displayUrl(this, size)
 }
 
 val Track.displayDuration: Long

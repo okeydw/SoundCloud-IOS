@@ -57,13 +57,20 @@ internal fun VideoPlacement() {
         if (Prefs.videoBehind) "background" else "cover") { Prefs.changeVideoBehind(it == "background") }
     if (Prefs.videoBehind) {
         Text(stringResource(Res.string.cover_above_video) + " · " + Prefs.coverOpacity + "%", style = MaterialTheme.typography.bodyMedium)
-        Slider(Prefs.coverOpacity / 100f, { Prefs.changeCoverOpacity(kotlin.math.round(it * 100f).toInt()) })
+        AppSlider(Prefs.coverOpacity / 100f, { Prefs.changeCoverOpacity(kotlin.math.round(it * 100f).toInt()) })
     }
 }
 
 @Composable
 internal fun LyricsHighlightChoice() {
     Text(stringResource(Res.string.lyrics_highlight), style = MaterialTheme.typography.titleSmall)
-    SettingsSegments(listOf("word" to stringResource(Res.string.lyrics_word), "line" to stringResource(Res.string.lyrics_line)),
-        if (Prefs.lyricsWords) "word" else "line") { Prefs.changeLyricsWords(it == "word") }
+    SettingsSegments(
+        listOf(
+            "letter" to stringResource(Res.string.lyrics_letter),
+            "word" to stringResource(Res.string.lyrics_word),
+            "line" to stringResource(Res.string.lyrics_line),
+        ),
+        Prefs.lyricsHighlight,
+        Prefs::changeLyricsHighlight,
+    )
 }

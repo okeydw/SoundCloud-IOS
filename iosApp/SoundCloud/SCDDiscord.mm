@@ -3,6 +3,8 @@
 #import <Security/Security.h>
 #define DISCORDPP_IMPLEMENTATION
 #include <discord_partner_sdk/discordpp.h>
+#include <cerrno>
+#include <cstdlib>
 #include "ListeningActivity.hpp"
 
 namespace {
@@ -15,6 +17,7 @@ bool ready = false;
 bool refreshing = false;
 bool connecting = false;
 NSTimeInterval retryAt = 0;
+NSTimeInterval authTimeoutAt = 0;
 
 NSDictionary *tokenQuery() {
     return @{(__bridge id)kSecClass: (__bridge id)kSecClassGenericPassword,
@@ -28,6 +31,7 @@ std::string readToken() {
     CFTypeRef value = nullptr;
     if (SecItemCopyMatching((__bridge CFDictionaryRef)q, &value) != errSecSuccess) return {};
     NSData *data = CFBridgingRelease(value);
+    if (!data || !data.bytes || data.length == 0) return {};
     return std::string(static_cast<const char *>(data.bytes), data.length);
 }
 
@@ -53,6 +57,7 @@ Client::TokenExchangeCallback exchanged(uint64_t active, bool fromRefresh) {
             discordpp::AuthorizationTokenType type, int32_t, std::string) {
         if (active != generation || !client) return;
         refreshing = false;
+        authTimeoutAt = 0;
         if (!result.Successful()) {
             const int code = static_cast<int>(result.Status());
             if (!fromRefresh || code == 400 || code == 401 || code == 403) {
@@ -90,12 +95,14 @@ void endSession() {
     if (client) {
         client->ClearRichPresence();
         client->Disconnect();
+        discordpp::RunCallbacks();
         client.reset();
     }
     ready = false;
     connecting = false;
     refreshing = false;
     retryAt = 0;
+    authTimeoutAt = 0;
     phase = @"idle";
 }
 }
@@ -105,7 +112,13 @@ void endSession() {
 
 + (void)open:(NSString *)appId {
     endSession();
-    applicationId = std::stoull(appId.UTF8String);
+    const char *raw = appId.UTF8String;
+    if (!raw || !*raw) return;
+    char *end = nullptr;
+    errno = 0;
+    const unsigned long long parsed = std::strtoull(raw, &end, 10);
+    if (errno != 0 || end == raw || *end != '\0' || parsed == 0) return;
+    applicationId = static_cast<uint64_t>(parsed);
     const auto active = generation;
     client = std::make_unique<Client>();
     client->SetApplicationId(applicationId);
@@ -115,11 +128,14 @@ void endSession() {
         if (ready) {
             connecting = false;
             retryAt = 0;
+            authTimeoutAt = 0;
             phase = @"ready";
         } else if (status == Client::Status::Disconnected) {
             connecting = false;
             if (![phase isEqualToString:@"login"]) scheduleRetry();
-        } else phase = @"connecting";
+        } else if (![phase isEqualToString:@"login"]) {
+            phase = @"connecting";
+        }
     });
     client->SetTokenExpirationCallback([active] { if (generation == active) refreshSession(); });
     refreshSession();
@@ -128,6 +144,7 @@ void endSession() {
 + (void)login {
     if (!client || ![phase isEqualToString:@"login"]) return;
     phase = @"connecting";
+    authTimeoutAt = NSProcessInfo.processInfo.systemUptime + 120;
     const auto active = generation;
     auto verifier = client->CreateAuthorizationCodeVerifier();
     discordpp::AuthorizationArgs args;
@@ -136,6 +153,7 @@ void endSession() {
     args.SetCodeChallenge(verifier.Challenge());
     client->Authorize(args, [active, proof = verifier.Verifier()](Result result, std::string code, std::string redirect) {
         if (active != generation || !client) return;
+        authTimeoutAt = 0;
         if (!result.Successful()) { phase = @"login"; return; }
         client->GetToken(applicationId, code, proof, redirect, exchanged(active, false));
     });
@@ -144,7 +162,12 @@ void endSession() {
 + (NSString *)tick {
     if (!client) return @"idle";
     discordpp::RunCallbacks();
-    if (retryAt > 0 && NSProcessInfo.processInfo.systemUptime >= retryAt) {
+    const NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
+    if (authTimeoutAt > 0 && now >= authTimeoutAt) {
+        authTimeoutAt = 0;
+        if ([phase isEqualToString:@"connecting"]) phase = @"login";
+    }
+    if (retryAt > 0 && now >= retryAt) {
         retryAt = 0;
         refreshSession();
     }

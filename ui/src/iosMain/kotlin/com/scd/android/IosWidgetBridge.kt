@@ -107,8 +107,8 @@ object IosWidgetBridge {
             defaults.setObject(if (bytes != null) ART else "", forKey = "art")
             defaults.setDouble(nowMillis().toDouble(), forKey = "artStamp")
             artFor = artKey
+            runCatching { reload() }
         }
-        runCatching { reload() }
     }
 
     private suspend fun artwork(urn: String, art: String?): ByteArray? = withContext(IoDispatcher) {

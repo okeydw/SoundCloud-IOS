@@ -6,6 +6,7 @@ import androidx.compose.ui.viewinterop.UIKitView
 import androidx.compose.ui.viewinterop.UIKitInteropProperties
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import platform.AVFoundation.*
 import platform.CoreGraphics.CGRectMake
 import platform.CoreMedia.*
@@ -34,7 +35,7 @@ private class VideoHost(val surface: AVPlayerLayer) : UIView(frame = CGRectMake(
 @OptIn(ExperimentalForeignApi::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 internal actual fun SilentVideo(stream: CoverStream, modifier: Modifier, urn: String, held: Boolean, onFirstFrame: () -> Unit, failed: () -> Unit) {
-    val player = remember(stream) { AVPlayer().apply { muted = true; allowsExternalPlayback = false } }
+    val player = remember(stream) { AVPlayer().apply { muted = true; allowsExternalPlayback = false; preventsDisplaySleepDuringVideoPlayback = false } }
     val surface = remember(player) { AVPlayerLayer.playerLayerWithPlayer(player) }
     val view = remember(surface) { VideoHost(surface).apply { alpha = 0.0 } }
     var showFrame by remember(player) { mutableStateOf(false) }
@@ -76,7 +77,11 @@ internal actual fun SilentVideo(stream: CoverStream, modifier: Modifier, urn: St
                 showFrame = true
                 notifyFrame()
             }
-            delay(if (surface.readyForDisplay) 120 else 32)
+            if (showFrame && (!active || !NowPlaying.isPlaying)) {
+                snapshotFlow { active && NowPlaying.isPlaying }.first { it }
+            } else {
+                delay(if (surface.readyForDisplay) 120 else 32)
+            }
         }
     }
     UIKitView(factory = { view }, update = { it.alpha = if (showFrame) 1.0 else 0.0 }, modifier = modifier,

@@ -46,6 +46,7 @@ class App : Application(), ImageLoaderFactory {
         PlaylistSnapshots.init(this)
         ExternalAccounts.init(this)
         PlaylistCovers.init(this)
+        PlaylistArt.init(AndroidKvStore(this, "playlist_art")) { !PlatformHooks.meteredBlocked() }
         Recommendations.init(this)
         DownloadFailures.init(this)
         LikesAutoCache.init(this)
@@ -84,14 +85,27 @@ class App : Application(), ImageLoaderFactory {
         val scope = AppScope.scope
     }
 
-    override fun newImageLoader(): ImageLoader =
-        ImageLoader.Builder(this)
+    override fun newImageLoader(): ImageLoader {
+        val imageDispatcher = okhttp3.Dispatcher().apply {
+            maxRequests = 32
+            maxRequestsPerHost = 10
+        }
+        val baseImageClient = Api.http.newBuilder()
+            .dispatcher(imageDispatcher)
+            .cache(null)
+            .connectTimeout(4, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
+            .callTimeout(12, java.util.concurrent.TimeUnit.SECONDS)
+            .build()
+        return ImageLoader.Builder(this)
             .okHttpClient {
-                Api.http.newBuilder()
-                    .cache(null)
-                    .connectTimeout(6, java.util.concurrent.TimeUnit.SECONDS)
-                    .readTimeout(20, java.util.concurrent.TimeUnit.SECONDS)
-                    .addInterceptor { chain -> ImageRouteOkHttp.proceed(chain) }
+                baseImageClient.newBuilder()
+                    .addInterceptor { chain -> ImageRouteOkHttp.proceed(chain, baseImageClient) }
+                    .build()
+            }
+            .memoryCache {
+                coil.memory.MemoryCache.Builder(this)
+                    .maxSizePercent(0.25)
                     .build()
             }
             .diskCache {
@@ -108,6 +122,7 @@ class App : Application(), ImageLoaderFactory {
                     .also { Images.disk = it }
             }
             .respectCacheHeaders(false)
-            .crossfade(true)
+            .crossfade(120)
             .build()
+    }
 }

@@ -27,9 +27,6 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         window.makeKeyAndVisible()
         self.window = window
         IosDiscordPresence.shared.install(transport: DiscordTransport(), supported: SCDDiscord.available())
-        if let url = launchOptions?[.url] as? URL {
-            if url.scheme != "discord-1576476045782028410" { IosLinks.shared.open(url: url.absoluteString) }
-        }
         return true
     }
 
@@ -39,7 +36,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     }
 
     func application(_ app: UIApplication, open url: URL, options: [UIApplication.OpenURLOptionsKey: Any] = [:]) -> Bool {
-        if url.scheme == "discord-1576476045782028410" { return true }
+        if url.scheme?.lowercased() == "discord-1576476045782028410" { return true }
         IosLinks.shared.open(url: url.absoluteString)
         return true
     }

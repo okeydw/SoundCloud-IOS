@@ -30,3 +30,7 @@ actual fun isNetworkFailure(e: Throwable): Boolean = when (e) {
 }
 
 actual fun oneDecimal(v: Double): String = "%.1f".format(v)
+
+actual fun currentRecapYear(): Int? = java.util.Calendar.getInstance().run {
+    recapYear(get(java.util.Calendar.YEAR), get(java.util.Calendar.MONTH) + 1, get(java.util.Calendar.DAY_OF_MONTH))
+}

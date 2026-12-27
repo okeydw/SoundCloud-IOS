@@ -77,6 +77,8 @@ actual object Importer {
     actual val YOUTUBE = "youtube"
     actual val SPOTIFY = "spotify"
     actual val YANDEX = "yandex"
+    actual val VK = "vk"
+    actual val TEXT = "text"
     private const val CHUNK = 500
 
     actual var state by mutableStateOf<ImportState?>(null)
@@ -93,6 +95,7 @@ actual object Importer {
         YouTubeClient.parse(link) != null -> YOUTUBE
         SpotifySource.parse(link) != null -> SPOTIFY
         YandexSource.parse(link) != null -> YANDEX
+        VkSource.parse(link) != null -> VK
         else -> null
     }
 
@@ -222,6 +225,31 @@ actual object Importer {
         }
     }
 
+    actual fun vk(context: Context, link: String?, token: String?, asPlaylist: Boolean, download: Boolean) {
+        val app = context.applicationContext
+        val ref = link?.let { VkSource.parse(it) }
+        if (link != null && ref == null) return
+        run(VK) {
+            val source = VkSource(http, token)
+            val list = withContext(Dispatchers.IO) {
+                val progress: (Int) -> Unit = { n -> AppScope.scope.launch(Dispatchers.Main) { state = state?.copy(done = n) } }
+                if (ref == null) source.myAudio(progress) else source.fetch(ref, progress)
+            }
+            val toPlaylist = ref !is VkRef.Track && asPlaylist
+            matchAndSave(app, list, if (toPlaylist) list.title else null, if (toPlaylist) download else true)
+        }
+    }
+
+    actual fun textFile(context: Context, title: String, content: String, asPlaylist: Boolean, download: Boolean) {
+        val app = context.applicationContext
+        run(TEXT) {
+            val parsed = withContext(Dispatchers.Default) { TextListParser.parse(content, title) }
+            if (parsed.tracks.isEmpty()) throw ImportException("file", "no tracks in file")
+            val list = ExtList(parsed.title, parsed.tracks.map { ExtTrack(it.title, it.artist, it.durationMs) })
+            matchAndSave(app, list, if (asPlaylist) list.title else null, if (asPlaylist) download else true)
+        }
+    }
+
     private fun singlesPlaylist(app: Context): LocalPlaylist =
         LocalPlaylists.visible.firstOrNull { it.source == YouTubeImport.SINGLES }
             ?: LocalPlaylists.create(app.getString(com.scd.android.core.R.string.import_yt_singles), true, emptyList(), localOnly = true, source = YouTubeImport.SINGLES)
@@ -230,6 +258,7 @@ actual object Importer {
         YouTubeClient.parse(link) != null -> YouTubeClient.parse(link) is YtRef.Playlist
         SpotifySource.parse(link) != null -> SpotifySource.parse(link)?.first != "track"
         YandexSource.parse(link) != null -> YandexSource.parse(link) !is YmRef.Track
+        VkSource.parse(link) != null -> VkSource.parse(link) !is VkRef.Track
         else -> false
     }
 

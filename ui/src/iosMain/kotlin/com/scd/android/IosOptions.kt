@@ -9,11 +9,36 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.scd.android.res.*
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
 import org.jetbrains.compose.resources.stringResource
 import platform.Foundation.*
 import platform.UIKit.*
+
+@Composable
+internal fun PlaybackOptions() {
+    Toggle(stringResource(Res.string.crossfade), stringResource(Res.string.crossfade_hint), Prefs.crossfade, Prefs::changeCrossfade)
+    if (Prefs.crossfade) {
+        Label(stringResource(Res.string.fade_curve))
+        Box(Modifier.padding(horizontal = 12.dp)) {
+            SettingsFadeCurves(listOf("power" to stringResource(Res.string.fade_power),
+                "linear" to stringResource(Res.string.fade_linear), "smooth" to stringResource(Res.string.fade_smooth)),
+                Prefs.crossfadeCurve, Prefs::changeCrossfadeCurve)
+        }
+        val length = stringResource(Res.string.crossfade_length)
+        Row(Modifier.fillMaxWidth().settingsAnchor(length).padding(horizontal = 16.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(length, modifier = Modifier.weight(1f), style = GlassType.rowTitle, color = LocalGlass.current.text)
+            Text(stringResource(Res.string.crossfade_seconds, Prefs.crossfadeSeconds),
+                style = GlassType.rowTitle, color = LocalGlass.current.accent)
+        }
+        AppSlider(Prefs.crossfadeSeconds.toFloat(), { Prefs.changeCrossfadeSeconds(it.roundToInt()) },
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp), valueRange = 1f..30f, steps = 28)
+    }
+    Toggle(stringResource(Res.string.normalize_volume), stringResource(Res.string.normalize_volume_hint), Prefs.normalizeVolume, Prefs::changeNormalizeVolume)
+    Toggle(stringResource(Res.string.skip_edge_silence), stringResource(Res.string.skip_edge_silence_hint), Prefs.skipEdgeSilence, Prefs::changeSkipEdgeSilence)
+}
 
 @Composable
 internal fun BlockedArtistsRow() {
@@ -43,29 +68,31 @@ internal fun StorageOptions() {
         }
     }
     Panel {
-        Hint(stringResource(Res.string.storage_downloaded) + " · " + sizeLabel(sizes.first))
-        Hint(stringResource(Res.string.storage_cache) + " · " + sizeLabel(sizes.second))
-        Hint(stringResource(Res.string.storage_free) + " · " + sizeLabel(sizes.third))
-        Label(stringResource(Res.string.cache_limit))
-        OptionMenu(CacheLimits.sizes.associateWith { if (it == 0L) stringResource(Res.string.cache_unlimited) else stringResource(Res.string.cache_gb, (it shr 30).toInt()) }, Prefs.cacheLimit, Prefs::changeCacheLimit)
-        Label(stringResource(Res.string.cache_keep))
-        OptionMenu(CacheLimits.days.associateWith { if (it == 0) stringResource(Res.string.cache_forever) else stringResource(Res.string.cache_days, it) }, Prefs.cacheDays, Prefs::changeCacheDays)
-        Toggle(stringResource(Res.string.normalize_volume), stringResource(Res.string.normalize_volume_hint), Prefs.normalizeVolume, Prefs::changeNormalizeVolume)
-        Toggle(stringResource(Res.string.skip_edge_silence), stringResource(Res.string.skip_edge_silence_hint), Prefs.skipEdgeSilence, Prefs::changeSkipEdgeSilence)
-        Toggle(stringResource(Res.string.crossfade), stringResource(Res.string.crossfade_hint), Prefs.crossfade, Prefs::changeCrossfade)
-        if (Prefs.crossfade) {
-            Label(stringResource(Res.string.fade_curve))
-            Box(Modifier.padding(horizontal = 12.dp)) {
-                SettingsFadeCurves(listOf("power" to stringResource(Res.string.fade_power),
-                    "linear" to stringResource(Res.string.fade_linear), "smooth" to stringResource(Res.string.fade_smooth)),
-                    Prefs.crossfadeCurve, Prefs::changeCrossfadeCurve)
-            }
-            Label(stringResource(Res.string.crossfade_seconds, Prefs.crossfadeSeconds))
-            androidx.compose.material3.Slider(Prefs.crossfadeSeconds.toFloat(), { Prefs.changeCrossfadeSeconds(it.toInt()) },
-                Modifier.padding(horizontal = 16.dp), valueRange = 1f..30f, steps = 28)
+        Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            StorageStatCard(stringResource(Res.string.storage_downloaded), sizeLabel(sizes.first), Modifier.weight(1f))
+            StorageStatCard(stringResource(Res.string.storage_cache), sizeLabel(sizes.second), Modifier.weight(1f))
+            StorageStatCard(stringResource(Res.string.storage_free), sizeLabel(sizes.third), Modifier.weight(1f))
+        }
+        Box(Modifier.padding(horizontal = 8.dp)) {
+            OptionMenu(
+                stringResource(Res.string.cache_limit),
+                CacheLimits.sizes.associateWith { if (it == 0L) stringResource(Res.string.cache_unlimited) else stringResource(Res.string.cache_gb, (it shr 30).toInt()) },
+                Prefs.cacheLimit,
+                Prefs::changeCacheLimit,
+            )
+        }
+        Box(Modifier.padding(horizontal = 8.dp)) {
+            OptionMenu(
+                stringResource(Res.string.cache_keep),
+                CacheLimits.days.associateWith { if (it == 0) stringResource(Res.string.cache_forever) else stringResource(Res.string.cache_days, it) },
+                Prefs.cacheDays,
+                Prefs::changeCacheDays,
+            )
         }
         Toggle(stringResource(Res.string.offline_mode), "", Prefs.offline) { Prefs.setOfflineMode(it) }
         Toggle(stringResource(Res.string.offline_auto), stringResource(Res.string.offline_auto_hint), Prefs.autoOffline) { Prefs.changeAutoOffline(it) }
+        Toggle(stringResource(Res.string.battery_saver), stringResource(Res.string.battery_saver_hint), Prefs.batterySaver) { Prefs.changeBatterySaver(it) }
+        Toggle(stringResource(Res.string.battery_saver_auto), stringResource(Res.string.battery_saver_auto_hint), Prefs.autoBatterySaver) { Prefs.changeAutoBatterySaver(it) }
         Toggle(stringResource(Res.string.auto_cache_likes), "", Prefs.autoCacheLikes) {
             Prefs.changeAutoCacheLikes(it)
             if (it) IosLikesAutoCache.run() else Downloads.cancelList(PlatformContext.INSTANCE, IosLikesAutoCache.KEY)
@@ -75,30 +102,44 @@ internal fun StorageOptions() {
             if (!it) IosLikesAutoCache.run()
         }
         if (busy) CircularProgressIndicator(Modifier.padding(12.dp)) else {
-            IosRow(Res.drawable.ic_clear, stringResource(Res.string.storage_cache_clear)) {
-                scope.launch {
-                    busy = true
-                    try {
-                        imageCache.memoryCache?.clear()
-                        withContext(IoDispatcher) { imageCache.diskCache?.clear(); StreamFiles.trim(clear = true) }
-                    } finally { revision++; busy = false }
+            Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                AppSecondaryButton(
+                    text = stringResource(Res.string.storage_cache_clear),
+                    icon = Res.drawable.ic_clear,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        scope.launch {
+                            busy = true
+                            try {
+                                imageCache.memoryCache?.clear()
+                                withContext(IoDispatcher) { imageCache.diskCache?.clear(); StreamFiles.trim(clear = true) }
+                            } finally { revision++; busy = false }
+                        }
+                    },
+                )
+                AppAccentButton(
+                    text = stringResource(Res.string.download_song_covers),
+                    icon = Res.drawable.ic_image,
+                    enabled = !Prefs.offline && !LibraryArtwork.running,
+                    loading = LibraryArtwork.running,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = LibraryArtwork::start,
+                )
+                LibraryArtwork.progress?.let { result ->
+                    if (LibraryArtwork.running && result.total > 0) LinearProgressIndicator(
+                        progress = { result.checked.toFloat() / result.total }, modifier = Modifier.fillMaxWidth())
+                    Hint(stringResource(Res.string.song_covers_saved, result.saved, result.total))
+                    if (result.likesIncomplete) Hint(stringResource(Res.string.song_covers_partial))
+                }
+                if (tracks.isNotEmpty()) {
+                    AppDangerButton(
+                        text = stringResource(Res.string.clear_downloads),
+                        icon = Res.drawable.ic_trash,
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = { wipe = tracks.toList() },
+                    )
                 }
             }
-            OutlinedButton(onClick = LibraryArtwork::start, enabled = !Prefs.offline && !LibraryArtwork.running,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
-                if (LibraryArtwork.running) {
-                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                    Spacer(Modifier.width(8.dp))
-                }
-                Text(stringResource(Res.string.download_song_covers))
-            }
-            LibraryArtwork.progress?.let { result ->
-                if (LibraryArtwork.running && result.total > 0) LinearProgressIndicator(
-                    progress = { result.checked.toFloat() / result.total }, modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp))
-                Hint(stringResource(Res.string.song_covers_saved, result.saved, result.total))
-                if (result.likesIncomplete) Hint(stringResource(Res.string.song_covers_partial))
-            }
-            if (tracks.isNotEmpty()) IosRow(Res.drawable.ic_trash, stringResource(Res.string.clear_downloads)) { wipe = tracks.toList() }
         }
         StoragePanel()
     }
@@ -118,15 +159,35 @@ internal fun StorageOptions() {
 private fun sizeLabel(bytes: Long): String = NSByteCountFormatter.stringFromByteCount(bytes, NSByteCountFormatterCountStyleFile)
 
 @Composable
-internal fun <T> OptionMenu(values: Map<T, String>, selected: T, change: (T) -> Unit) {
+private fun StorageStatCard(label: String, value: String, modifier: Modifier = Modifier) {
+    Column(
+        modifier
+            .settingsGlass(androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
+            .padding(horizontal = 10.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(label, style = GlassType.small, color = LocalGlass.current.text2, maxLines = 1)
+        Text(value, style = GlassType.rowTitle, color = LocalGlass.current.text, maxLines = 1)
+    }
+}
+
+@Composable
+internal fun <T> OptionMenu(title: String, values: Map<T, String>, selected: T, change: (T) -> Unit) {
     var open by remember { mutableStateOf(false) }
-    Box {
-        TextButton(onClick = { open = true }) { Text(values[selected].orEmpty()) }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            values.forEach { (value, label) ->
-                DropdownMenuItem(text = { Text(label) }, onClick = { open = false; change(value) })
-            }
-        }
+    val keys = remember(values) { values.keys.toList() }
+    val options = remember(values) {
+        keys.mapIndexed { idx, k -> PickerOption(idx.toString(), values[k].orEmpty()) }
+    }
+    val selectedIdx = keys.indexOf(selected).coerceAtLeast(0).toString()
+    AppDropdownRow(title = title, valueLabel = values[selected].orEmpty()) { open = true }
+    if (open) {
+        AppPickerDialog(
+            title = title,
+            options = options,
+            selectedId = selectedIdx,
+            onDismiss = { open = false },
+            onSelect = { id -> id.toIntOrNull()?.let { keys.getOrNull(it) }?.let(change) },
+        )
     }
 }
 
@@ -165,6 +226,8 @@ internal fun AppearanceOptions() {
                 Triple("synthwave", Res.string.icon_synthwave, Res.drawable.launcher_synthwave),
                 Triple("cassette", Res.string.icon_cassette, Res.drawable.launcher_cassette),
                 Triple("classic", Res.string.icon_classic, Res.drawable.launcher_classic),
+                Triple("frost", Res.string.icon_frost, Res.drawable.launcher_frost),
+                Triple("polar_night", Res.string.icon_polar_night, Res.drawable.launcher_polar_night),
             ) }
             Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                 val selected = options.firstOrNull { it.first == icon } ?: options.first()
@@ -194,13 +257,14 @@ internal fun AppearanceOptions() {
 internal fun LanguageOptions() {
     val languageNames = mapOf("system" to stringResource(Res.string.theme_system), "en" to "English", "ru" to "Русский",
         "be" to "Беларуская", "de" to "Deutsch", "es" to "Español", "fr" to "Français", "ko" to "한국어", "tr" to "Türkçe", "zh" to "中文")
-        Label(stringResource(Res.string.language))
-        OptionMenu(languageNames, Prefs.language) { code ->
+    Box(Modifier.padding(horizontal = 8.dp)) {
+        OptionMenu(stringResource(Res.string.language), languageNames, Prefs.language) { code ->
             val defaults = NSUserDefaults.standardUserDefaults
             if (code == "system") defaults.removeObjectForKey("AppleLanguages")
             else defaults.setObject(listOf(if (code == "zh") "zh-Hans" else code), forKey = "AppleLanguages")
             Prefs.changeLanguage(code)
         }
+    }
 }
 
 @Composable
@@ -210,17 +274,21 @@ internal fun AdvancedOptions() {
         ColorField(stringResource(Res.string.accent_color), Prefs.accent, AccentPalette.DEFAULT, change = Prefs::changeAccent)
         ColorField(stringResource(Res.string.background_color), Prefs.bgColor1, inherited = MaterialTheme.colorScheme.background.toArgb()) { Prefs.changeBackgroundColors(it, Prefs.bgColor2) }
         ColorField(stringResource(Res.string.text_color), Prefs.textColor, inherited = MaterialTheme.colorScheme.onBackground.toArgb(), change = Prefs::changeTextColor)
-        Label(stringResource(Res.string.header_alpha))
-        Slider(Prefs.headerAlpha, Prefs::changeHeaderAlpha, Modifier.padding(horizontal = 16.dp))
-        Label(stringResource(Res.string.footer_alpha))
-        Slider(Prefs.footerAlpha, Prefs::changeFooterAlpha, Modifier.padding(horizontal = 16.dp))
+        Label(stringResource(Res.string.header_alpha) + "  ${(Prefs.headerAlpha * 100).roundToInt()}%")
+        Box(Modifier.padding(horizontal = 12.dp)) {
+            AppSlider(Prefs.headerAlpha, Prefs::changeHeaderAlpha)
+        }
+        Label(stringResource(Res.string.footer_alpha) + "  ${(Prefs.footerAlpha * 100).roundToInt()}%")
+        Box(Modifier.padding(horizontal = 12.dp)) {
+            AppSlider(Prefs.footerAlpha, Prefs::changeFooterAlpha)
+        }
         IosRow(Res.drawable.ic_music, stringResource(Res.string.theme_font), Prefs.themeFontName) {
             IosFiles.pick { bytes, name -> if (!ThemeFonts.save(bytes, name)) Toasts.show(failed) }
         }
         if (Prefs.themeFontPath != null) Choice(stringResource(Res.string.theme_font_default), false) { ThemeFonts.clear() }
         Label(stringResource(Res.string.theme_share))
         IosRow(Res.drawable.ic_import, stringResource(Res.string.theme_import)) {
-            IosFiles.pick { bytes, name -> if (!ThemeFiles.import(bytes, name)) Toasts.show(failed) }
+            IosFiles.pick(documentTypes = listOf("public.json")) { bytes, name -> if (!ThemeFiles.import(bytes, name)) Toasts.show(failed) }
         }
         IosRow(Res.drawable.ic_share, stringResource(Res.string.theme_export)) {
             runCatching { IosFiles.share("SoundCloud-theme.json", ThemeFiles.export()) }.onFailure { Toasts.show(failed) }
@@ -282,9 +350,15 @@ internal fun DiagnosticsOptions() {
             }
         }
         release?.let { info ->
+            var showUpdatePrompt by remember(info.tag) { mutableStateOf(false) }
             if (isNewerVersion(info.tag, appVersionName(context).orEmpty())) {
                 IosRow(Res.drawable.ic_download, stringResource(Res.string.new_version, info.tag)) {
-                    openLink(context, info.assets.firstOrNull()?.url ?: info.url)
+                    Updater.asset = Updater.pick(context, info.assets)
+                    Updates.notes = info.notes
+                    showUpdatePrompt = true
+                }
+                if (showUpdatePrompt) {
+                    UpdatePrompt(info.tag, info.url) { showUpdatePrompt = false }
                 }
             } else Hint(stringResource(Res.string.ios_current_version))
         }

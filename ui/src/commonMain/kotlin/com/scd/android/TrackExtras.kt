@@ -148,8 +148,10 @@ fun LyricsSheet(urn: String, title: String, controller: QueuePlayer, onClose: ()
 
 @Composable
 private fun SyncedLyrics(lines: List<LyricLine>, controller: QueuePlayer, timing: Int) {
-    val position = NowPlaying.position
-    val current = lines.indexOfLast { it.timeMs <= position - timing }.coerceAtLeast(0)
+    val posState = rememberLyricPositionState(controller)
+    val current by remember(lines, timing, posState) {
+        androidx.compose.runtime.derivedStateOf { lines.indexOfLast { it.timeMs <= posState.value - timing }.coerceAtLeast(0) }
+    }
     val state = rememberLazyListState()
     LaunchedEffect(current) {
         state.animateScrollToItem((current - 3).coerceAtLeast(0))
@@ -160,19 +162,38 @@ private fun SyncedLyrics(lines: List<LyricLine>, controller: QueuePlayer, timing
         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 24.dp, vertical = 48.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        itemsIndexed(lines) { i, line ->
+        itemsIndexed(lines, key = { i, l -> "$i:${l.timeMs}" }, contentType = { _, _ -> "lyric" }) { i, line ->
             val active = i == current
-            Text(
-                lyricText(line, lines.getOrNull(i + 1)?.timeMs, active, timing, MaterialTheme.colorScheme.primary),
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                color = if (active) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.onSurface.copy(alpha = if (i < current) 0.35f else 0.6f)
-                },
-                modifier = Modifier.fillMaxWidth().clickable { controller.seekTo((line.timeMs + timing).coerceAtLeast(0L)) },
-            )
+            val mod = Modifier.fillMaxWidth().clickable { controller.seekTo((line.timeMs + timing).coerceAtLeast(0L)) }
+            if (active) {
+                ActiveSyncedLyricText(line, lines.getOrNull(i + 1)?.timeMs, timing, MaterialTheme.colorScheme.primary, posState, mod)
+            } else {
+                Text(
+                    line.text.ifBlank { "♪" },
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (i < current) 0.35f else 0.6f),
+                    modifier = mod,
+                )
+            }
         }
     }
+}
+
+@Composable
+private fun ActiveSyncedLyricText(
+    line: LyricLine,
+    next: Long?,
+    timing: Int,
+    color: androidx.compose.ui.graphics.Color,
+    posState: androidx.compose.runtime.State<Long>,
+    modifier: Modifier,
+) {
+    Text(
+        lyricText(line, next, true, timing, color, posState.value),
+        style = MaterialTheme.typography.headlineSmall,
+        fontWeight = FontWeight.Bold,
+        color = color,
+        modifier = modifier,
+    )
 }

@@ -27,9 +27,10 @@ object BlockedArtists {
     var entries by mutableStateOf<List<BlockedArtist>>(emptyList())
         private set
 
-    private var indexed: List<BlockedArtist>? = null
-    private var users: Set<String> = emptySet()
-    private var artists: Set<String> = emptySet()
+    private class Index(val source: List<BlockedArtist>, val users: Set<String>, val artists: Set<String>)
+
+    @kotlin.concurrent.Volatile
+    private var cachedIndex: Index? = null
 
     fun init(store: KvStore) {
         sp = store
@@ -50,30 +51,28 @@ object BlockedArtists {
         runCatching { Api.blockedArtists() }.onSuccess { save(it) }
     }
 
-    private fun index() {
+    private fun index(): Index {
         val current = entries
-        if (current === indexed) return
+        cachedIndex?.takeIf { it.source === current }?.let { return it }
         val u = HashSet<String>()
         val a = HashSet<String>()
         for (e in current) {
             if (e.kind == "artist") a.add(e.id) else u.add(e.id)
             u.addAll(e.sc_user_ids)
         }
-        users = u
-        artists = a
-        indexed = current
+        return Index(current, u, a).also { cachedIndex = it }
     }
 
     fun blocks(t: Track): Boolean {
         if (entries.isEmpty()) return false
-        index()
-        scIdOf(t.user?.urn)?.let { if (it in users) return true }
+        val idx = index()
+        scIdOf(t.user?.urn)?.let { if (it in idx.users) return true }
         val e = t.enrichment ?: return false
         e.primary_artist?.let { p ->
-            if (p.id in artists) return true
-            if (scIdOf(p.sc_user_id)?.let { it in users } == true) return true
+            if (p.id in idx.artists) return true
+            if (scIdOf(p.sc_user_id)?.let { it in idx.users } == true) return true
         }
-        return e.participants.any { it.artist.id in artists }
+        return e.participants.any { it.artist.id in idx.artists }
     }
 
     fun isBlocked(kind: String, id: String): Boolean = entries.any { it.kind == kind && it.id == id }
@@ -119,10 +118,18 @@ object BlockedArtists {
 }
 
 object Follows {
+    private const val TTL_MS = 120_000L
     private val state = mutableStateMapOf<String, Boolean>()
     private val busy = mutableStateMapOf<String, Boolean>()
+    private val fetchedAt = HashMap<String, Long>()
 
     fun isFollowing(urn: String): Boolean? = state[urn]
+
+    fun reset() {
+        state.clear()
+        busy.clear()
+        fetchedAt.clear()
+    }
 
     fun isBusy(urn: String): Boolean = busy[urn] == true
 
@@ -131,10 +138,15 @@ object Follows {
         return !Prefs.offline && scIdOf(me) != scIdOf(urn)
     }
 
-    suspend fun load(urn: String) {
+    suspend fun load(urn: String, force: Boolean = false) {
         val me = Prefs.userUrn ?: return
         if (!canFollow(urn)) return
-        runCatching { Api.isFollowing(me, urn) }.onSuccess { state[urn] = it }
+        val now = nowMillis()
+        if (!force && urn in state && now - (fetchedAt[urn] ?: 0L) < TTL_MS) return
+        runCatching { Api.isFollowing(me, urn) }.onSuccess {
+            state[urn] = it
+            fetchedAt[urn] = nowMillis()
+        }
     }
 
     suspend fun toggle(urn: String): Boolean = withContext(NonCancellable) {
@@ -165,7 +177,9 @@ object Auras {
     )
 
     private lateinit var sp: KvStore
+    private const val TTL_MS = 120_000L
     private val cache = mutableStateMapOf<String, AuraInfo>()
+    private val fetchedAt = HashMap<String, Long>()
 
     var mine by mutableStateOf<AuraInfo?>(null)
         private set
@@ -184,7 +198,11 @@ object Auras {
         }.apply()
     }
 
-    fun reset() = storeMine(null)
+    fun reset() {
+        storeMine(null)
+        cache.clear()
+        fetchedAt.clear()
+    }
 
     fun of(urn: String?): AuraInfo? {
         if (urn == null) return null
@@ -192,14 +210,17 @@ object Auras {
         return cache[urn]
     }
 
-    suspend fun load(urn: String) {
+    suspend fun load(urn: String, force: Boolean = false) {
         if (Prefs.offline) return
+        val now = nowMillis()
+        if (!force && now - (fetchedAt[urn] ?: 0L) < TTL_MS) return
         val info = runCatching { Api.userAura(urn) }.getOrNull() ?: return
+        fetchedAt[urn] = nowMillis()
         if (scIdOf(urn) == scIdOf(Prefs.userUrn)) storeMine(info) else cache[urn] = info
     }
 
     suspend fun loadMine() {
-        Prefs.userUrn?.let { load(it) }
+        Prefs.userUrn?.let { load(it, force = true) }
     }
 
     suspend fun setMine(id: String, hex: String?): Boolean = withContext(IoDispatcher) {

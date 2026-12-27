@@ -24,6 +24,11 @@ object Playback {
 
     fun offlineReady(t: Track): Boolean = PlatformHooks.offlineReady(t.urn)
 
+    internal fun queueWindow(size: Int, start: Int, before: Int = 15, after: Int = 25, threshold: Int = 48): IntRange? {
+        if (size <= threshold || start !in 0 until size) return null
+        return (start - before).coerceAtLeast(0)..(start + after).coerceAtMost(size - 1)
+    }
+
     private fun queueOf(list: List<Track>): List<Track> {
         val offline = Prefs.offline
         return list.filter { playable(it) && (!offline || offlineReady(it)) }.distinctBy { it.urn }
@@ -41,11 +46,22 @@ object Playback {
         source: String? = null,
         more: (suspend () -> List<Track>)? = null,
     ) {
-        if (!playable(track)) return
-        if (Prefs.offline && !offlineReady(track)) return
+        if (!playable(track)) {
+            Logs.add("player", "unplayable track ${track.urn}")
+            return
+        }
+        if (Prefs.offline && !offlineReady(track)) {
+            PlatformHooks.toast(Strings.get("offline_mode_on"))
+            return
+        }
         val p = player ?: return
         val queue = queueOf(list)
+        if (queue.isEmpty()) {
+            if (Prefs.offline) PlatformHooks.toast(Strings.get("offline_mode_on"))
+            return
+        }
         this.source = source
+        NowPlaying.source = source
         val gen = ++generation
         extendJob?.cancel()
         val index = queue.indexOfFirst { it.urn == track.urn }.coerceAtLeast(0)
@@ -55,10 +71,28 @@ object Playback {
         listOfNotNull(arranged.getOrNull(start), arranged.getOrNull(start + 1), arranged.getOrNull(start - 1)).forEach {
             WaveCache.prefetch(it.urn, it.waveform_url)
         }
-        p.setTracks(arranged, start, if (arranged.getOrNull(start)?.urn == track.urn) startMs else 0L)
-        p.prepare()
-        p.play()
-        if (more != null) extend(p, gen, more)
+        val startPos = if (arranged.getOrNull(start)?.urn == track.urn) startMs else 0L
+        val window = queueWindow(arranged.size, start)
+        if (window == null) {
+            p.setTracks(arranged, start, startPos)
+            p.prepare()
+            p.play()
+            if (more != null) extend(p, gen, more)
+        } else {
+            val initial = arranged.subList(window.first, window.last + 1)
+            p.setTracks(initial, start - window.first, startPos)
+            p.prepare()
+            p.play()
+            extendJob = AppScope.scope.launch(Dispatchers.Main) {
+                delay(16)
+                if (gen != generation) return@launch
+                val before = if (window.first > 0) arranged.subList(0, window.first) else emptyList()
+                val after = if (window.last + 1 < arranged.size) arranged.subList(window.last + 1, arranged.size) else emptyList()
+                if (after.isNotEmpty()) p.addTracks(after)
+                if (before.isNotEmpty()) p.insertTracks(0, before)
+                if (more != null) extend(p, gen, more)
+            }
+        }
     }
 
     fun playShuffled(player: QueuePlayer?, list: List<Track>, autoContinue: Boolean = false, source: String? = null, more: (suspend () -> List<Track>)? = null) {
@@ -74,6 +108,18 @@ object Playback {
         } else {
             playShuffled(player, list, autoContinue, key, more)
         }
+    }
+
+    fun toggleContext(player: QueuePlayer?, key: String, list: List<Track>): Boolean {
+        val p = player ?: return false
+        if (source == key && NowPlaying.urn != null) {
+            if (p.isPlaying) p.pause() else p.play()
+            return true
+        }
+        val playable = list.filter(::playable)
+        if (playable.isEmpty()) return false
+        play(p, playable, playable.first(), source = key)
+        return true
     }
 
     private fun extend(p: QueuePlayer, gen: Long, more: suspend () -> List<Track>) {

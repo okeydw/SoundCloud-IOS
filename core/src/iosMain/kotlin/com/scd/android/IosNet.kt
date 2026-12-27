@@ -27,8 +27,10 @@ object IosNet {
         val m = nw_path_monitor_create()
         nw_path_monitor_set_update_handler(m) { path ->
             connected = path != null && nw_path_get_status(path) == nw_path_status_satisfied
+            (Http.engine as? DarwinHttpEngine)?.onNetworkChanged()
             Health.kick()
             if (connected) {
+                StreamFiles.onNetworkChanged()
                 ScAnon.onNetworkChanged()
                 HistoryOutbox.kick()
             }

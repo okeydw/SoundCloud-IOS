@@ -33,10 +33,10 @@ kotlin {
             api(compose.ui)
             api(compose.animation)
             api(compose.components.resources)
-            api("dev.chrisbanes.haze:haze:1.6.0")
+            api("dev.chrisbanes.haze:haze:1.6.10")
             api("io.coil-kt.coil3:coil-compose:3.2.0")
             api("sh.calvin.reorderable:reorderable:2.4.3")
-            api("org.jetbrains.androidx.lifecycle:lifecycle-runtime-compose:2.9.0")
+            api("org.jetbrains.androidx.lifecycle:lifecycle-runtime-compose:2.9.6")
         }
         androidMain.dependencies {
             api("com.journeyapps:zxing-android-embedded:4.3.0")

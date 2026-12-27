@@ -16,6 +16,11 @@ actual fun copyText(context: PlatformContext, text: String) {
     runCatching { cm.setPrimaryClip(ClipData.newPlainText("text", text)) }
 }
 
+actual fun readClipboardText(context: PlatformContext): String? {
+    val cm = context.getSystemService(ClipboardManager::class.java) ?: return null
+    return runCatching { cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString() }.getOrNull()
+}
+
 actual fun shareText(context: PlatformContext, text: String, title: String?) {
     val send = Intent(Intent.ACTION_SEND).apply {
         type = "text/plain"

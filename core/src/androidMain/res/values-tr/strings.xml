@@ -800,6 +800,7 @@
     <string name="remove_album">Kaydedilen albümü kaldır</string>
     <string name="sleep_custom_minutes">Dakika (1–1440)</string>
     <string name="sleep_custom_start">Başlat</string>
+    <string name="ios_car_shortcut">iOS 17 ve sonrasında Kestirmeler’de cihazın için bir Bluetooth otomasyonu oluştur. Hemen çalıştırmayı seç ve SoundCloud Auto eylemini ekle.</string>
     <string name="ios_car_automation">Kapalı uygulamayı başlatmak için Kestirmeler’de cihazınıza özel bir Bluetooth otomasyonu oluşturun. Hemen çalıştırmayı seçin ve SoundCloud için uygulama açma eylemini ekleyin.</string>
     <string name="video_artwork">Kapak yerine video</string>
     <string name="image_eyedropper">Görselden renk seç</string>
@@ -849,4 +850,23 @@
     <string name="quality_uq_label">En yüksek · UQ</string>
     <string name="playlist_pinned">Sabitlendi</string>
     <string name="presence_summary">Çalan parçayı Discord durumunda göster</string>
+    <string name="recap_title">%1$d yılının özeti</string>
+    <string name="recap_intro">Müzikle geçen yılın</string>
+    <string name="recap_minutes">Dakika müzik</string>
+    <string name="recap_days">Aralıksız · %1$d gün</string>
+    <string name="recap_artist">En çok dinlediğin sanatçı</string>
+    <string name="recap_night">Gece kuşu</string>
+    <string name="recap_morning">Erkenci</string>
+    <string name="recap_day">Gündüz dinleyicisi</string>
+    <string name="recap_evening">Akşam dinleyicisi</string>
+    <string name="recap_share">Dinlemelerinin %% %1$d kadarı</string>
+    <string name="recap_peak">En yoğun gün · %1$s    Saat · %2$d:00</string>
+    <string name="recap_outro">%1$d yılında görüşürüz</string>
+    <string name="recap_again">Baştan</string>
+    <string name="recap_empty">Yıl özeti için henüz yeterli dinleme yok</string>
+    <string name="recap_next">İleri</string>
+    <string name="recap_gift">Star hediye et</string>
+    <string name="recap_get_star">Star al</string>
+    <string name="keep_player_awake">Ekranı açık tut</string>
+    <string name="keep_player_awake_hint">Tam ekran oynatıcı açıkken</string>
 </resources>

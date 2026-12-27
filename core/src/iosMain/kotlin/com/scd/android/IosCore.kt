@@ -1,21 +1,30 @@
 package com.scd.android
 
+import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import platform.Foundation.NSApplicationSupportDirectory
 import platform.Foundation.NSSearchPathForDirectoriesInDomains
+import platform.Foundation.NSURL
+import platform.Foundation.NSURLIsExcludedFromBackupKey
 import platform.Foundation.NSUserDomainMask
 
 object IosCore {
     private var started = false
 
+    @OptIn(ExperimentalForeignApi::class)
     fun start() {
         if (started) return
         started = true
         val support = NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, true).firstOrNull() as? String
         Dirs.files = "${support ?: "/tmp"}/SoundCloud".also { Fs.mkdirs(it) }
+        runCatching {
+            NSURL.fileURLWithPath(Dirs.files).setResourceValue(true, forKey = NSURLIsExcludedFromBackupKey, error = null)
+        }
         Http.engine = DarwinHttpEngine()
+        IosNativeCore.init()
         Prefs.init(IosKvStore("prefs"))
+        BatterySaver.start(PlatformContext.INSTANCE)
         Endpoints.init(IosKvStore("endpoints"))
         Api.attachStore(IosKvStore("scd"))
         Api.loadSession()
@@ -42,7 +51,12 @@ object IosCore {
             LikedPlaylists.reset()
             LikedArtists.reset()
             BlockedArtists.reset()
+            Follows.reset()
+            DiscordInfo.reset()
+            WaveCache.clear(keepDownloaded = false)
             Auras.reset()
+            NickStyles.reset()
+            UserTags.reset()
             LocalRadio.reset()
             WaveState.reset()
             Tiles.reset()
@@ -55,29 +69,36 @@ object IosCore {
             Prefs.setSpotifyPkce("", "")
             Prefs.changeYtCookies("")
             Prefs.changeYmToken("")
-            listOf(ExternalAccounts.SPOTIFY, ExternalAccounts.YOUTUBE, ExternalAccounts.YANDEX).forEach(ExternalAccounts::forget)
+            Prefs.changeVkToken("")
+            MobileAccessFlow.clear()
+            listOf(ExternalAccounts.SPOTIFY, ExternalAccounts.YOUTUBE, ExternalAccounts.YANDEX, ExternalAccounts.VK).forEach(ExternalAccounts::forget)
             FeedCache.clear()
             PlaylistArt.clear()
         }
         SessionGuard.init()
-        DurationCache.init(IosKvStore("durations"))
-        WaveCache.localSamples = ::localWaveform
-        WaveCache.init(IosKvStore("waveforms"))
-        ServedQuality.init(IosKvStore("served_quality"))
-        Downloads.init()
-        ExternalAccounts.init()
-        FeedCache.init()
-        LikedArtists.init(IosKvStore("liked_artists"))
-        Likes.init(IosKvStore("liked_tracks"))
-        Dislikes.init(IosKvStore("disliked_tracks"))
-        BlockedArtists.init(IosKvStore("blocked_artists"))
-        Auras.init(IosKvStore("aura"))
-        LocalPlaylists.init()
-        PlaylistSnapshots.init()
-        PlaylistCovers.init(IosKvStore("playlist_covers"), Dirs.sub("covers"))
-        Recommendations.init()
-        DownloadFailures.init(IosKvStore("download_failures"))
-        ScAnon.init(IosKvStore("sc_anon"))
+        IosKvStore.beginStartupBatch()
+        try {
+            DurationCache.init(IosKvStore("durations"))
+            WaveCache.localSamples = ::localWaveform
+            WaveCache.init(IosKvStore("waveforms"))
+            ServedQuality.init(IosKvStore("served_quality"))
+            Downloads.init()
+            ExternalAccounts.init()
+            FeedCache.init()
+            LikedArtists.init(IosKvStore("liked_artists"))
+            Likes.init(IosKvStore("liked_tracks"))
+            Dislikes.init(IosKvStore("disliked_tracks"))
+            BlockedArtists.init(IosKvStore("blocked_artists"))
+            Auras.init(IosKvStore("aura"))
+            LocalPlaylists.init()
+            PlaylistSnapshots.init()
+            PlaylistCovers.init(IosKvStore("playlist_covers"), Dirs.sub("covers"))
+            Recommendations.init()
+            DownloadFailures.init(IosKvStore("download_failures"))
+            ScAnon.init(IosKvStore("sc_anon"))
+        } finally {
+            IosKvStore.endStartupBatch()
+        }
         AppScope.scope.launch {
             delay(3_000)
             ScAnon.warmUp()
@@ -86,6 +107,7 @@ object IosCore {
         HistoryOutbox.start()
         IosNet.start()
         PlatformHooks.meteredBlocked = { Prefs.prefetchWifiOnly && IosNet.metered }
+        PlaylistArt.init(IosKvStore("playlist_art")) { IosNet.connected && !PlatformHooks.meteredBlocked() }
         PlatformHooks.offlineReady = { Downloads.isDownloaded(it) || StreamFiles.cached(it) != null }
         PlatformHooks.afterLikesSynced = { IosLikesAutoCache.run() }
         TrackVisuals.start(AppScope.scope, { playing -> IosNet.connected && !Prefs.offline && (playing || !PlatformHooks.meteredBlocked()) }, { NowPlaying.track?.takeIf { NowPlaying.isPlaying } }) {

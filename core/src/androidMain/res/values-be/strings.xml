@@ -800,6 +800,7 @@
     <string name="remove_album">Прыбраць захаваны альбом</string>
     <string name="sleep_custom_minutes">Хвіліны (1–1440)</string>
     <string name="sleep_custom_start">Запусціць</string>
+    <string name="ios_car_shortcut">На iOS 17 і навей у Камандах ствары аўтаматызацыю Bluetooth для прылады, выберы неадкладны запуск і дзеянне SoundCloud Auto.</string>
     <string name="ios_car_automation">Каб запускаць закрытую праграму, ствары ў «Камандах» аўтаматызацыю Bluetooth для сваёй прылады. Выберы неадкладны запуск і дзеянне адкрыцця SoundCloud.</string>
     <string name="video_artwork">Відэа замест вокладкі</string>
     <string name="image_eyedropper">Узяць колер з выявы</string>
@@ -849,4 +850,23 @@
     <string name="quality_uq_label">Максімум · UQ</string>
     <string name="playlist_pinned">Замацавана</string>
     <string name="presence_summary">Паказваць трэк у статусе Discord</string>
+    <string name="recap_title">Вынікі %1$d</string>
+    <string name="recap_intro">Твой год у музыцы</string>
+    <string name="recap_minutes">Хвілін музыкі</string>
+    <string name="recap_days">Без перапынку · %1$d дз.</string>
+    <string name="recap_artist">Твой галоўны выканаўца</string>
+    <string name="recap_night">Начная сава</string>
+    <string name="recap_morning">Ранняя птушка</string>
+    <string name="recap_day">Дзённы слухач</string>
+    <string name="recap_evening">Вячэрні слухач</string>
+    <string name="recap_share">%1$d%% праслухоўванняў</string>
+    <string name="recap_peak">Любімы дзень · %1$s    Пікавая гадзіна · %2$d:00</string>
+    <string name="recap_outro">Сустрэнемся ў %1$d</string>
+    <string name="recap_again">Спачатку</string>
+    <string name="recap_empty">Для вынікаў пакуль замала праслухоўванняў</string>
+    <string name="recap_next">Далей</string>
+    <string name="recap_gift">Падарыць Star</string>
+    <string name="recap_get_star">Атрымаць Star</string>
+    <string name="keep_player_awake">Не выключаць экран</string>
+    <string name="keep_player_awake_hint">Пакуль адкрыты разгорнуты плэер</string>
 </resources>

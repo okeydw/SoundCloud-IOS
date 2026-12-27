@@ -48,6 +48,20 @@ class MainActivity : ComponentActivity() {
             }
             return
         }
+        if (data.scheme.equals("sc", ignoreCase = true)) {
+            val raw = data.toString()
+            if (MobileAccessFlow.offerIncomingUrl(raw)) {
+                val id = MobileAccessFlow.pendingId
+                val cb = MobileAuthParser.parse(raw)
+                if (id != null && cb != null) {
+                    AppScope.scope.launch {
+                        runCatching { MobileAccessFlow.submit(id, cb) }
+                            .onFailure { Logs.add("auth", "mobile callback failed: ${it.javaClass.simpleName}") }
+                    }
+                }
+            }
+            return
+        }
         if (data.scheme == "scd") {
             val parsed = QrLink.parse(data.toString())
             when {

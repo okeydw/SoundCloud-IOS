@@ -27,13 +27,27 @@ class IosKvStore(private val name: String) : KvStore {
 
     override fun contains(key: String): Boolean = d.objectForKey(k(key)) != null
 
-    override fun all(): Map<String, Any?> =
-        d.dictionaryRepresentation().entries
+    override fun all(): Map<String, Any?> {
+        val snap = startupSnapshot ?: d.dictionaryRepresentation()
+        return snap.entries
             .mapNotNull { (key, value) ->
                 val s = key as? String ?: return@mapNotNull null
                 if (!s.startsWith(prefix)) null else s.removePrefix(prefix) to value
             }
             .toMap()
+    }
+
+    companion object {
+        private var startupSnapshot: Map<Any?, Any?>? = null
+
+        fun beginStartupBatch() {
+            startupSnapshot = NSUserDefaults.standardUserDefaults.dictionaryRepresentation()
+        }
+
+        fun endStartupBatch() {
+            startupSnapshot = null
+        }
+    }
 
     override fun edit(): KvEditor = Editor()
 
