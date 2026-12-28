@@ -91,7 +91,7 @@ object EqPresets {
 
     fun select(id: String) {
         builtinById(id)?.let {
-            Prefs.changeEqCurve(it.gains, id, null)
+            Prefs.changeEqCurve(it.gains, id, if (Prefs.eqPreamp == null) null else 0.0)
             return
         }
         customById(id)?.let { Prefs.changeEqCurve(it.gains, id, it.preamp) }
@@ -111,7 +111,7 @@ object EqPresets {
         Prefs.changeEqCurve(Prefs.eqGains, Prefs.eqPresetId, v)
     }
 
-    fun reset() = Prefs.changeEqCurve(EqCurve.FLAT, FLAT, null)
+    fun reset() = Prefs.changeEqCurve(EqCurve.FLAT, FLAT, 0.0)
 
     fun applyImport(result: EqImport) = Prefs.changeEqCurve(result.gains, CUSTOM, result.preamp)
 

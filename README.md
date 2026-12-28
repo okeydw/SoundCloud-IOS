@@ -1,5 +1,5 @@
 <p align="center">
-<a href="README.md"><img src="https://img.shields.io/badge/RU-0048FF?style=flat-square" alt="Русский"/></a>
+<a href="README.md"><img src="https://img.shields.io/badge/RU-FF5500?style=flat-square" alt="Русский"/></a>
 <a href="docs/README-lang/README.en.md"><img src="https://img.shields.io/badge/EN-777777?style=flat-square" alt="English"/></a>
 <a href="docs/README-lang/README.be.md"><img src="https://img.shields.io/badge/BE-777777?style=flat-square" alt="Беларуская"/></a>
 <a href="docs/README-lang/README.zh.md"><img src="https://img.shields.io/badge/ZH-777777?style=flat-square" alt="中文"/></a>
@@ -11,185 +11,170 @@
 </p>
 
 <p align="center">
-<a href="https://github.com/okeydw/SoundCloud-iOS/releases/latest">
-<img src="docs/icon.png" width="160px" />
+<a href="https://github.com/okeydw/SoundCloud-IOS/releases/latest">
+<img src="docs/icon.png" width="160px" alt="SoundCloud iOS" />
 </a>
 </p>
 
 <h1 align="center">SoundCloud iOS</h1>
 
 <p align="center">
-<b>[<a href="https://github.com/zxcloli666/SoundCloud-Desktop">Desktop версия</a>] · [<a href="https://github.com/okeydw/SoundCloud-Android">Android версия</a>]</b><br>
 <b>Неофициальный клиент SoundCloud для iPhone и iPad</b><br>
-Без рекламы · Без капчи · Без цензуры
+Волна · Плейлисты · Музыка офлайн
 </p>
 
 <p align="center">
-<a href="https://github.com/okeydw/SoundCloud-iOS/releases/latest">
-<img src="https://img.shields.io/github/v/release/okeydw/SoundCloud-iOS?style=for-the-badge&logo=github&color=0048FF&label=VERSION" alt="Version"/>
-</a>
-
-<a href="https://github.com/okeydw/SoundCloud-iOS/releases">
-<img src="https://img.shields.io/github/downloads/okeydw/SoundCloud-iOS/total?style=for-the-badge&logo=github&color=0048FF&label=Downloads" alt="Downloads"/>
-</a>
-
-<a href="LICENSE">
-<img src="https://img.shields.io/badge/License-MIT-0048FF?style=for-the-badge" alt="License"/>
-</a>
+<a href="https://github.com/okeydw/SoundCloud-IOS/releases/latest"><img src="https://img.shields.io/github/v/release/okeydw/SoundCloud-IOS?style=for-the-badge&logo=github&color=FF5500&label=VERSION" alt="Version"/></a>
+<a href="https://github.com/okeydw/SoundCloud-IOS/releases"><img src="https://img.shields.io/github/downloads/okeydw/SoundCloud-IOS/total?style=for-the-badge&logo=github&color=FF5500&label=Downloads" alt="Downloads"/></a>
+<a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-FF5500?style=for-the-badge" alt="License"/></a>
 </p>
 
 <p align="center">
-<a href="https://github.com/okeydw/SoundCloud-iOS/releases/latest">
-<img src="https://img.shields.io/badge/Скачать_IPA-0048FF?style=for-the-badge&logo=apple&logoColor=white" alt="Download IPA"/>
-</a>
+<a href="https://github.com/zxcloli666/SoundCloud-Desktop"><img src="https://img.shields.io/badge/Desktop-777777?style=for-the-badge&logo=github&logoColor=white" alt="Desktop"/></a>
+<a href="https://github.com/okeydw/SoundCloud-IOS/releases/latest"><img src="https://img.shields.io/badge/Скачать_IPA-FF5500?style=for-the-badge&logo=apple&logoColor=white" alt="Скачать IPA"/></a>
+<a href="https://github.com/okeydw/SoundCloud-Android"><img src="https://img.shields.io/badge/Android-777777?style=for-the-badge&logo=android&logoColor=white" alt="Android"/></a>
+</p>
+
+<p align="center">
+<a href="https://t.me/soundcloud_desktop"><b>Telegram</b></a> |
+<a href="https://discord.gg/Au3ebtfYu3"><b>Discord</b></a> |
+<a href="https://getsoundcloud.app/"><b>Сайт</b></a> |
+<a href="https://docs.getsoundcloud.app/install/ios"><b>Установка iOS</b></a>
 </p>
 
 ---
 
 ## Что это?
 
-**SoundCloud iOS** - нативный клиент SoundCloud для iPhone и iPad. Синхронизирован с [SoundCloud-Desktop](https://github.com/zxcloli666/SoundCloud-Desktop).
+SoundCloud iOS - нативный клиент SoundCloud для iPhone и iPad на Kotlin, Compose Multiplatform и AVFoundation. Вход и музыка те же, что в [SoundCloud-Desktop](https://github.com/zxcloli666/SoundCloud-Desktop): лайки, плейлисты и история синхронизируются между устройствами.
 
-Написан на **Kotlin + Compose Multiplatform**, интерфейс в Glass-дизайне в стиле десктопной версии. Сейчас в бете.
+---
+
+<p align="center">
+<a href="https://github.com/okeydw/SoundCloud-IOS/releases/latest"><img src="https://raw.githubusercontent.com/okeydw/SoundCloud-IOS/8a958cec282eb74a88055fbcadb2118aad16de76/readme/poster-ru.webp" width="100%" alt="Обзор SoundCloud iOS: Волна, Shazam, Топ-чарты, клипы, стиль профиля, Итоги года, эквалайзер и 8D" /></a>
+</p>
+
+---
+
+> [!WARNING]
+> **Что бесплатно, а что по подписке Star**
+>
+> Приложением можно пользоваться бесплатно: рекламы и капчи нет. Подписка **Star** нужна тем, кто хочет дополнительные функции и готов поддержать работу серверов.
+>
+> - **Бесплатно:** музыка в HQ, Волна, Shazam, Топ-чарты, тексты песен, клипы, плейлисты и лайки, офлайн и кэш, 10-полосный эквалайзер, скорость и тон, импорт, темы и RGB-палитра, Итоги года, до 10 суперлайков, SoundCloud Auto.
+> - **Star:** качество UQ, звуковые сцены (8D, реверберация, усиление баса и сцены скорости), выделенный сервер без очередей, оформление профиля (аура, шрифты ника, градиенты и свечение), темы Итогов года, безлимитные суперлайки.
+> - **Теги профиля:** продаются отдельно в магазине тегов, подписка Star для них не требуется.
+
+---
+
+## Посмотри вживую
+
+### Живой текст песен
+
+<img src="https://raw.githubusercontent.com/okeydw/SoundCloud-IOS/8a958cec282eb74a88055fbcadb2118aad16de76/readme/live-lyrics.webp" width="100%" alt="Живой текст песен" />
+
+Подсветка работает по буквам, по словам или целой строкой. Если текста нет, его можно найти через LRCLIB, поправить тайминги и сохранить у себя.
+
+### Клипы прямо в плеере
+
+<img src="https://raw.githubusercontent.com/okeydw/SoundCloud-IOS/8a958cec282eb74a88055fbcadb2118aad16de76/readme/live-clips.webp" width="100%" alt="Клипы прямо в плеере" />
+
+Если у трека есть клип, в настройках можно выбрать, где его показывать: вместо квадратной обложки или фоном на весь экран плеера.
+
+---
+
+<details>
+<summary><b>Сравнение с официальным SoundCloud</b></summary>
+
+| Функция | Официальный SoundCloud | SoundCloud iOS |
+| --- | :---: | :---: |
+| Без рекламы и капчи | нет | да |
+| Интерфейс на русском | нет | да |
+| Волна и Звуковой отпечаток | нет | да |
+| Встроенный Shazam и Топ-чарты | нет | да |
+| Тексты песен и клипы в плеере | частично | да |
+| 10-полосный эквалайзер, скорость и тон | нет | да |
+| Звуковые сцены (8D, реверб, усиление баса) | нет | да (Star) |
+| Офлайн-библиотека и кэш | подписка | да |
+| Итоги года | частично | да (доп. темы - Star) |
+| Импорт Spotify, Яндекс Музыки, YouTube и ВК | нет | да |
+| Темы и RGB-палитра | нет | да |
+| Оформление профиля (ник, аура) | нет | да (Star) |
+| SoundCloud Auto (Команды iOS 17+) | нет | да |
+
+</details>
 
 ---
 
 ## Скачать
 
-Перейди на [страницу релизов](https://github.com/okeydw/SoundCloud-iOS/releases/latest) и скачай нужный файл:
+Перейди на [страницу релизов](https://github.com/okeydw/SoundCloud-IOS/releases/latest) и скачай нужный файл:
 
 | Файл | Чем ставить |
 | --- | --- |
 | `SoundCloud-iOS-vX.Y.Z.tipa` | TrollStore |
 | `SoundCloud-iOS-vX.Y.Z.ipa` | AltStore, SideStore, Sideloadly |
 
-**Требования:** iOS 15.0 или новее. Сборка не подписана сертификатом Apple, поэтому ставится только через эти программы.
+Требуется iOS 15.0 или новее. Сборка не подписана сертификатом Apple, поэтому ставится только через эти программы. [Инструкция по установке](https://docs.getsoundcloud.app/install/ios).
 
-**Как установить:** пошаговая инструкция [здесь](https://docs.getsoundcloud.app/install/ios).
-
-**Пока нет на iOS:** импорт, SoundCloud Auto, выбор аудиовыхода и обновление из приложения.
+*(Часть скринов снята на идентичном Glass-интерфейсе Android-версии.)*
 
 ---
 
 ## Как войти
 
-Дальше идёт авторизация, через SoundCloud, либо по QR-коду с Desktop версии
-
-1. **QR с десктопа (рекомендовано).** В [SoundCloud-Desktop](https://github.com/zxcloli666/SoundCloud-Desktop) открой Настройки -> Аккаунт -> Передать сессию на другое устройство, После чего сканируем QR-код.
-2. **QR с телефона.** На экране входа нажми "Показать QR для входа" и отсканируй его там, где ты уже вошёл.
-3. **Через браузер.** Кнопка "Войти через браузер" открывает обычный вход SoundCloud. Такая сессия может слетать, если потом войти где-то ещё.
+1. **QR с десктопа (рекомендовано).** В [SoundCloud-Desktop](https://github.com/zxcloli666/SoundCloud-Desktop) открой Настройки -> Аккаунт -> Передать сессию на другое устройство и отсканируй код.
+2. **QR с телефона.** На экране входа нажми «Показать QR для входа» и отсканируй его там, где вход уже выполнен.
+3. **Через браузер.** Обычный вход SoundCloud. Такая сессия может сброситься при входе с другого устройства.
 
 ---
 
-## Скриншоты
+## Что внутри
 
-> Цвет фона, акцента, текста можно менять по RGB палитре. Также добавление фоновой картинок и эффектов
-
-<p align="center">
-<img src="docs/screenshots/full/wave.png" width="24%" />
-<img src="docs/screenshots/full/player.png" width="24%" />
-<img src="docs/screenshots/full/search.png" width="24%" />
-<img src="docs/screenshots/full/suggestions.png" width="24%" />
-</p>
-<p align="center">
-<img src="docs/screenshots/full/library.png" width="24%" />
-<img src="docs/screenshots/full/playlists.png" width="24%" />
-<img src="docs/screenshots/full/settings.png" width="24%" />
-</p>
-
----
-
-## Функционал
-
-### Музыка
-
-- **Волна и рекомендации** - своя система рекомендаций на основе лайков и истории прослушивания
-- **Поиск** - треки, артисты, плейлисты, альбомы и вайб-поиск (нейронка подбирает трек, согласно контексту)
-- **Плеер** - шафл, повтор, очередь, текст песен, лайки и дизлайки. По имени артиста можно перейти в его профиль из раскрытого плеера. В списке нажатие на имя запускает трек.
-- **Эквалайзер** - готовые пресеты и возможность создания своего пресета
-- **Скорость и тон** - скорость с сохранением тона, тон вслед за скоростью или независимая настройка тона в полутонах. Настройки доступны в разделе эквалайзера.
-- **Свои картинки** - выбор, замена и удаление фоновой картинки из Фото, размытие и затемнение в настройках оформления. Обложку плейлиста можно сменить через его меню.
-- **Плейлисты** - свои локальные плейлисты с синхронизацией в SoundCloud, публичные или приватные, порядок треков меняется перетаскиванием и сохраняется
-- **Сортировка и порядок лайков** - компактная иконка сортировки над треками в категориях «Я»: по названию, исполнителю, длительности и другим полям. Лайки можно переставлять вручную через «Изменить порядок»; порядок сохраняется на устройстве и учитывается при воспроизведении. В плейлистах сортировки нет.
-- **История и статистика** - время прослушивания, топ треков и артистов, график по дням и по часам
-- **Профили** - подписка и отписка, ссылки из профиля SoundCloud
-
-### Оффлайн режим
-
-- Скачивание треков и плейлистов, автономный режим с кэшем
-- **Восстановление HLS** - проверка сохранённых треков перед воспроизведением и ручная проверка загрузок и кеша через «Настройки → Хранилище → Проверить целостность». Повреждённые загрузки исправляются или перекачиваются при наличии сети; неполный кеш удаляется и загружается при следующем воспроизведении. Текущий трек пропускается, результат показывает оставшиеся файлы.
+- **Волна и Звуковой отпечаток** - рекомендации по лайкам и истории. Карточка отпечатка сворачивается, в полноэкранной Волне есть свайпы и скраббер.
+- **Shazam и Топ-чарты** - распознавание музыки рядом через микрофон и чарты за 24 ч, 7 д и 30 д в плитках поиска.
+- **Итоги года** - слайды, звуковая галактика, топ-50 треков, эры и постер.
+- **Оформление профиля и магазин тегов** - аура, шрифты, градиенты и свечение ника (Star), а также паки тегов с предпросмотром (доступны отдельно).
+- **Звук** - 10-полосный эквалайзер, пресеты, скорость, тон и преамп. Эффекты 8D, реверберация и усиление баса работают со Star.
+- **Плеер и библиотека** - живые тексты, очередь с перетаскиванием, список авторов как в Spotify, локальные и облачные плейлисты, ручной порядок лайков.
+- **Офлайн и батарея** - кэш играет без сети, аватар сохраняется офлайн, есть проверка целостности HLS, ручной режим экономии батареи и по системному Low Power Mode, экспорт логов в буфер или файлом.
+- **Импорт и автоматизации** - YouTube / YouTube Music, Spotify, Яндекс Музыка, ВК Музыка, списки TXT / CSV / M3U, сценарии SoundCloud Auto в Командах iOS 17+.
 
 ---
 
 ## Обратная связь
-Коммьюнити: [Discord](https://discord.gg/Au3ebtfYu3)
 
-Нашёл баг или есть идея? Проще всего через "Настройки -> О системе -> Поддержка iOS-приложения" или тикет в Discord. Можно сразу [открыть issue](https://github.com/okeydw/SoundCloud-Android/issues/new/choose) вручную и приложить логи: "Настройки -> Логи -> Копировать".
+Вопросы и обсуждения: [Discord](https://discord.gg/Au3ebtfYu3) | [Telegram](https://t.me/soundcloud_desktop) | [Статус хостов](https://status.soundcloud-desktop.fun/)
+
+Логи для баг-репорта можно выгрузить в «Настройки -> Логи -> Экспорт» и приложить к [GitHub Issue](https://github.com/okeydw/SoundCloud-IOS/issues/new/choose).
 
 ---
 
-## Стек
+## Стек и разработка
 
 | Слой | Технологии |
 | --- | --- |
 | Язык | Kotlin |
 | UI | Compose Multiplatform, Haze (стекло) |
-| Аудио | AVFoundation, фоновое воспроизведение и управление с экрана блокировки |
-| Сеть | NSURLSession, kotlinx.serialization |
-| Изображения | Coil 3 |
-| Камера | AVFoundation (сканер QR) |
-| Хранение | NSUserDefaults (настройки, сессия), JSON-индексы загрузок и плейлистов |
+| Аудио | AVFoundation, `MTAudioProcessingTap` |
+| Сеть | NSURLSession, kotlinx.serialization, Rust-крейты SoundCloud Core |
+| Хранение | NSUserDefaults, JSON-индексы загрузок и плейлистов |
 
-Бекенд: [SoundCloud-Backend](https://github.com/zxcloli666/SoundCloud-Backend).
-
-Статус хостов [здесь](https://status.soundcloud-desktop.fun/)
-
-**Совместимость:** iOS 15.0 и новее, iPhone и iPad.
-
-Полный список изменений в [CHANGELOG.md](CHANGELOG.md).
-
----
-
-## Для разработчиков
-
-**Сборка:** macOS, Xcode, JDK 17, [XcodeGen](https://github.com/yonaskolb/XcodeGen).
+Для сборки нужны macOS, Xcode, JDK 17 и [XcodeGen](https://github.com/yonaskolb/XcodeGen):
 
 ```bash
-./gradlew :core:compileKotlinIosArm64 :ui:compileKotlinIosArm64# общий код собирается под iOS
-cd iosApp && xcodegen generate                                    # проект Xcode из project.yml
-open SoundCloud.xcodeproj                                         # Kotlin-фреймворк соберётся сам
+./gradlew :core:compileKotlinIosArm64 :ui:compileKotlinIosArm64
+cd iosApp && xcodegen generate
+open SoundCloud.xcodeproj
 ```
 
-**Исходники:**
+Тег `vX.Y.Z` собирает неподписанные `.ipa` и `.tipa`. Теги с дефисом (`vx.y.z-beta.n`) - Pre-release без уведомления об обновлении в приложении. Если хотите протестировать новый функционал - вперёд, но учтите, что она non-stable.
 
-| Папка | Что внутри |
-| --- | --- |
-| `core/src/commonMain` | общая логика: API, плеер, загрузки, плейлисты |
-| `core/src/iosMain` | iOS: плеер на AVFoundation, сеть, загрузки, хранилище |
-| `ui/src/commonMain` | Glass-интерфейс |
-| `ui/src/iosMain` | iOS: настройки, сканер QR, точка входа |
-| `iosApp` | проект Xcode (XcodeGen) |
+Сетевая и кэш-логика работает на общем Rust-ядре [SoundCloud Core](https://github.com/zxcloli666/SoundCloud-Core) (едином для Desktop, Android и iOS).
 
-**Релиз:** тег `vX.Y.Z` (должен совпадать с `versionName` в `app/build.gradle.kts`) собирает неподписанные `.ipa` и `.tipa` и выкладывает их в релиз. Тестовую сборку без релиза делает workflow `iOS`: вручную в Actions или коммитом с `[ipa]` в сообщении.
-
-**Бэкенд:**
-
-| Домен | Для чего |
-|---|---|
-| `api.scnative.space`, `api-star.scnative.space` | API |
-| `stream.scnative.space`, `stream-star.scnative.space` | аудио |
-| `storage.scnative.space`, `storage-star.scnative.space`, `s3.scnative.space` | хранилище треков |
-| `images.scnative.space` | обложки |
-| `pay.scnative.space` | оплата STAR |
-| `health.scnative.space` | проверка связи |
-| `call-*.scnative.space` | «Сеть пользователей» |
-| `*.relay.scnative.space` | резервные маршруты |
-| `soundcloud.com`, `api-v2.soundcloud.com`, `*.sndcdn.com` | прямая загрузка трека с SoundCloud |
-
-Протокол входа по QR: [qr-link-protocol.md](https://github.com/zxcloli666/SoundCloud-Desktop/blob/main/docs/qr-link-protocol.md) в репозитории десктопа.
+Список изменений по версиям в [CHANGELOG.md](CHANGELOG.md).
 
 ---
-
 
 ## Статистика
 
@@ -203,13 +188,11 @@ open SoundCloud.xcodeproj                                         # Kotlin-фр�
 
 MIT. Подробности в файле [LICENSE](LICENSE).
 
-_SoundCloud - торговая марка SoundCloud Ltd. Это приложение не аффилировано с SoundCloud._
-
----
+_SoundCloud - торговая марка SoundCloud Ltd. Приложение не аффилировано с SoundCloud._
 
 <p align="center">
-<a href="https://github.com/okeydw/SoundCloud-iOS/releases/latest">
-<img src="https://img.shields.io/badge/Скачать_SoundCloud_iOS-0048FF?style=for-the-badge&logo=apple&logoColor=white" alt="Скачать SoundCloud iOS"/>
+<a href="https://github.com/okeydw/SoundCloud-IOS/releases/latest">
+<img src="https://img.shields.io/badge/%D0%A1%D0%BA%D0%B0%D1%87%D0%B0%D1%82%D1%8C_SoundCloud_iOS-FF5500?style=for-the-badge&logo=apple&logoColor=white" alt="Скачать SoundCloud iOS"/>
 </a>
 </p>
 

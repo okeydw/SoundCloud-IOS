@@ -2,7 +2,7 @@ package com.scd.android
 
 import kotlinx.io.IOException
 
-enum class HttpProfile { BASE, API, MUTATE, SLOW, PROBE, SHORT_LINK, LOGOUT, REFRESH, VOLUME, QUICK, ANON, ANON_HOME, GATEWAY }
+enum class HttpProfile { BASE, API, MUTATE, SLOW, PROBE, SHORT_LINK, LOGOUT, REFRESH, VOLUME, QUICK, HEALTH, IMAGE, ANON, ANON_HOME, GATEWAY }
 
 class HttpBody(val bytes: ByteArray, val contentType: String?) {
     companion object {
@@ -23,6 +23,7 @@ class HttpRequest(
     val queued: Boolean = false,
     val discardBody: Boolean = false,
     val cacheOnly: Boolean = false,
+    val cancelCheck: (() -> Boolean)? = null,
 )
 
 class HttpResponse(

@@ -24,6 +24,8 @@ actual fun copyText(context: PlatformContext, text: String) {
     UIPasteboard.generalPasteboard.string = text
 }
 
+actual fun readClipboardText(context: PlatformContext): String? = UIPasteboard.generalPasteboard.string
+
 actual fun shareText(context: PlatformContext, text: String, title: String?) {
     Toasts.share(text)
 }

@@ -31,6 +31,8 @@ import coil3.SingletonImageLoader
 import com.scd.android.res.Res
 import com.scd.android.res.allStringResources
 import com.scd.android.res.qr_use_scanner
+import com.scd.android.res.star_partner_applied
+import com.scd.android.res.star_partner_link_staged
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import platform.Foundation.NSCachesDirectory
@@ -45,22 +47,48 @@ private object IosToast {
 
 private val player: IosPlayer by lazy { IosPlayer() }
 
+private var runtimeInstalled = false
+
+suspend fun runCarAutomation(): Boolean = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+    IosCore.start()
+    ensureRuntime()
+    IosCar.runAutomation(player)
+}
+
 fun MainViewController(): UIViewController {
     IosCore.start()
     installUi()
     val vc = ComposeUIViewController { IosRoot() }
     IosFiles.root = vc
+    IosGestures.install(vc)
     return vc
+}
+
+private fun ensureRuntime() {
+    if (runtimeInstalled) return
+    runtimeInstalled = true
+    Strings.lookup = { name -> Res.allStringResources[name]?.let { text(it) } ?: name }
+    Toasts.show = { msg ->
+        platform.darwin.dispatch_async(platform.darwin.dispatch_get_main_queue()) {
+            IosToast.text = msg
+            IosToast.serial++
+        }
+    }
+    PresencePublisher.current = {
+        player.currentTrack?.let { t -> PresenceTrack(t.urn, t.displayTitle, t.displayArtist,
+            t.permalink_url, player.isPlaying, player.positionMs, player.durationMs, VideoCovers.displayUrl(t)) }
+    }
+    PlayerHub.player = player
+    Together.attachPlayer(player)
+    Together.notify = { Toasts.show(it) }
+    PlatformHooks.toast = { Toasts.show(it) }
+    IosCar.start(player)
+    IosWidgetBridge.start()
 }
 
 private fun installUi() {
     val caches = NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, true).firstOrNull() as? String
     SingletonImageLoader.setSafe { buildScImageLoader(it, caches?.let { c -> "$c/images" }) }
-    Strings.lookup = { name -> Res.allStringResources[name]?.let { text(it) } ?: name }
-    Toasts.show = { msg ->
-        IosToast.text = msg
-        IosToast.serial++
-    }
     Toasts.share = IosFiles::shareItem
     Haptics.impl = { level ->
         val style = if (level == 0) UIImpactFeedbackStyle.UIImpactFeedbackStyleLight else UIImpactFeedbackStyle.UIImpactFeedbackStyleMedium
@@ -70,15 +98,7 @@ private fun installUi() {
         UIApplication.sharedApplication.setStatusBarStyle(if (dark) UIStatusBarStyleLightContent else UIStatusBarStyleDarkContent, animated = true)
     }
     ThemeFonts.init()
-    PresencePublisher.current = {
-        player.currentTrack?.let { t -> PresenceTrack(t.urn, t.displayTitle, t.displayArtist,
-            t.permalink_url, player.isPlaying, player.positionMs, player.durationMs, Api.artworkUrl(t.artwork_url)) }
-    }
-    PlayerHub.player = player
-    Together.attachPlayer(player)
-    Together.notify = { Toasts.show(it) }
-    IosCar.start(player)
-    IosWidgetBridge.start()
+    ensureRuntime()
 }
 
 @Composable
@@ -118,6 +138,36 @@ object IosLinks {
     fun open(url: String) {
         if (url.startsWith("scd://widget/")) {
             IosWidgetBridge.command(url.substringAfter("scd://widget/").substringBefore('?').substringBefore('#'))
+            return
+        }
+        if (url.startsWith("sc://", ignoreCase = true)) {
+            val partnerRef = PartnerRefFlow.offerIncomingUrl(url)
+            if (partnerRef != null) {
+                if (Api.sessionId.isNullOrBlank() || Prefs.offline) {
+                    showToast(PlatformContext.INSTANCE, text(Res.string.star_partner_link_staged, partnerRef.slug))
+                } else {
+                    AppScope.scope.launch {
+                        runCatching { PartnerRefFlow.flushPending() }
+                            .onSuccess { view ->
+                                if (view?.status == "attached") {
+                                    showToast(PlatformContext.INSTANCE, text(Res.string.star_partner_applied))
+                                }
+                            }
+                            .onFailure { Logs.add("star", "partner ref failed: ${it::class.simpleName}") }
+                    }
+                }
+                return
+            }
+            if (MobileAccessFlow.offerIncomingUrl(url)) {
+                val id = MobileAccessFlow.pendingId
+                val cb = MobileAuthParser.parse(url)
+                if (id != null && cb != null) {
+                    AppScope.scope.launch {
+                        runCatching { MobileAccessFlow.submit(id, cb) }
+                            .onFailure { Logs.add("auth", "mobile callback failed: ${it::class.simpleName}") }
+                    }
+                }
+            }
             return
         }
         if (SpotifyPkce.isCallback(url)) {

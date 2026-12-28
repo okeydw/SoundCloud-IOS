@@ -27,18 +27,22 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -375,7 +379,22 @@ fun NowPlayingScreen(
 
     var showLyrics by remember { mutableStateOf(false) }
     var showEq by remember { mutableStateOf(false) }
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        NowPlaying.finePosition = true
+        onDispose { NowPlaying.finePosition = false }
+    }
     var showOutput by remember { mutableStateOf(false) }
+    var artistChoices by remember(currentUrn) { mutableStateOf<List<TrackArtistLink>?>(null) }
+
+    fun openArtistTarget(target: ArtistDestination) {
+        when (target) {
+            is ArtistDestination.Profile -> onOpenArtist(target.urn)
+            is ArtistDestination.Catalog -> {
+                onClose()
+                target.open()
+            }
+        }
+    }
 
     var fullTrack by remember(currentUrn) { mutableStateOf<Track?>(null) }
     var streamHost by remember(currentUrn) { mutableStateOf<String?>(null) }
@@ -671,15 +690,29 @@ fun NowPlayingScreen(
                                 }
                             }
                             Spacer(Modifier.height(4.dp))
-                            Text(
-                                artist,
-                                color = subColor,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = if (artistUrn != null) {
-                                    Modifier.clickable { onOpenArtist(artistUrn) }
-                                } else Modifier,
-                            )
+                            val artistTrack = fullTrack?.takeIf { it.urn == currentUrn }
+                                ?: controller.currentMediaItem?.toTrackOrNull()
+                            if (artistTrack != null) {
+                                TrackArtistNames(
+                                    artistTrack,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = subColor,
+                                    enabled = !Prefs.offline,
+                                    fallbackName = artist,
+                                    onOpen = ::openArtistTarget,
+                                    onPickMultiple = { artistChoices = it },
+                                )
+                            } else {
+                                Text(
+                                    artist,
+                                    color = subColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = if (artistUrn != null) {
+                                        Modifier.clickable { onOpenArtist(artistUrn) }
+                                    } else Modifier,
+                                )
+                            }
                         }
                         if (Prefs.streamTags) {
                             Spacer(Modifier.width(8.dp))
@@ -871,15 +904,121 @@ fun NowPlayingScreen(
         )
     }
     if (showOutput) AudioOutputDialog(onDismiss = { showOutput = false })
+    artistChoices?.let { list ->
+        ArtistPickerBottomSheet(
+            artists = list,
+            onDismiss = { artistChoices = null },
+            onSelect = { dest ->
+                artistChoices = null
+                openArtistTarget(dest)
+            },
+        )
+    }
     if (showEq) {
-        androidx.compose.ui.window.Dialog(onDismissRequest = { showEq = false }) {
-            Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface) {
-                Column(
-                    Modifier
-                        .padding(20.dp)
-                        .verticalScroll(androidx.compose.foundation.rememberScrollState()),
-                ) {
-                    EqualizerPanel()
+        Dialog(
+            onDismissRequest = { showEq = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(0.94f).heightIn(max = 680.dp),
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surface,
+            ) {
+                Column(Modifier.fillMaxWidth()) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            stringResource(R.string.equalizer),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f),
+                        )
+                        IconButton(onClick = { showEq = false }) {
+                            Icon(painterResource(R.drawable.ic_clear), stringResource(R.string.cancel))
+                        }
+                    }
+                    Column(
+                        Modifier
+                            .padding(start = 18.dp, end = 18.dp, bottom = 18.dp, top = 6.dp)
+                            .verticalScroll(androidx.compose.foundation.rememberScrollState()),
+                    ) {
+                        EqualizerPanel()
+                        Spacer(Modifier.height(20.dp))
+                        SpeedPitchPanel()
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ArtistPickerBottomSheet(
+    artists: List<TrackArtistLink>,
+    onDismiss: () -> Unit,
+    onSelect: (ArtistDestination) -> Unit,
+) {
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
+            Text(
+                stringResource(R.string.search_artists),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+            )
+            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 360.dp)) {
+                items(artists.size) { index ->
+                    val item = artists[index]
+                    val dest = item.destination ?: return@items
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable { onSelect(dest) }
+                            .padding(horizontal = 20.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.surfaceVariant),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (item.avatarUrl.isNullOrBlank()) {
+                                Icon(
+                                    painterResource(R.drawable.ic_user),
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            } else {
+                                AsyncImage(
+                                    model = Api.artworkUrl(item.avatarUrl, "t120x120"),
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                item.name,
+                                style = MaterialTheme.typography.bodyLarge,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                stringResource(R.string.artist_label),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                        }
+                    }
                 }
             }
         }

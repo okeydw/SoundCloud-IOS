@@ -2,7 +2,18 @@ name: Release
 
 on:
   push:
-    tags: ['v*', '!v0.4.8']
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v0.5.1-beta.1)'
+        required: true
+        type: string
+      prerelease:
+        description: 'Publish as GitHub Pre-release (hides from app update banner)'
+        required: false
+        default: true
+        type: boolean
 
 permissions:
   contents: write
@@ -10,6 +21,8 @@ permissions:
 jobs:
   ios:
     runs-on: macos-15
+    env:
+      GRADLE_OPTS: -Dorg.gradle.jvmargs=-Xmx8g -Dorg.gradle.workers.max=1
     steps:
       - uses: actions/checkout@v4
 
@@ -23,25 +36,87 @@ jobs:
       - name: Tools
         run: |
           chmod +x gradlew
-          brew install xcodegen ldid
+          for tool in xcodegen ldid cmake ninja; do
+            command -v "$tool" >/dev/null || brew install "$tool"
+          done
+          echo "LIBCLANG_PATH=$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain/usr/lib" >> "$GITHUB_ENV"
+          rustup toolchain install 1.99.1 --profile minimal
+          rustup target add --toolchain 1.99.1 aarch64-apple-ios aarch64-apple-ios-sim
 
-      - name: Check tag matches versionName
+      - name: Core migration tests
+        run: cargo +1.99.1 test --locked --manifest-path native/core/Cargo.toml --lib
+
+      - name: Resolve release metadata
+        id: meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_PRERELEASE: ${{ inputs.prerelease }}
+          REF_NAME: ${{ github.ref_name }}
         run: |
-          VERSION="$(grep -m1 'val appVersionName' app/build.gradle.kts | sed -E 's/.*"(.*)".*/\1/')"
-          TAG="${GITHUB_REF_NAME#v}"
-          if [ "$VERSION" != "$TAG" ]; then
-            echo "::error::Tag $GITHUB_REF_NAME does not match versionName $VERSION"
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            RAW_TAG="$INPUT_TAG"
+          else
+            RAW_TAG="$REF_NAME"
+          fi
+          case "$RAW_TAG" in
+            v*) ;;
+            *)
+              echo "::error::Tag $RAW_TAG must start with v"
+              exit 1
+              ;;
+          esac
+          TAG_VERSION="${RAW_TAG#v}"
+          BASE_VERSION="${TAG_VERSION%%-*}"
+          APP_VERSION="$(grep -m1 'val appVersionName' app/build.gradle.kts | sed -E 's/.*"(.*)".*/\1/')"
+          if [ "$APP_VERSION" != "$BASE_VERSION" ]; then
+            echo "::error::Tag $RAW_TAG (base $BASE_VERSION) does not match versionName $APP_VERSION"
             exit 1
           fi
+          PRERELEASE=false
+          case "$RAW_TAG" in
+            *-*) PRERELEASE=true ;;
+          esac
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$INPUT_PRERELEASE" = "true" ]; then
+            PRERELEASE=true
+          fi
+          if [ "$PRERELEASE" = "true" ]; then
+            MAKE_LATEST=false
+          else
+            MAKE_LATEST=true
+          fi
+          {
+            echo "tag=$RAW_TAG"
+            echo "version=$TAG_VERSION"
+            echo "base_version=$BASE_VERSION"
+            echo "prerelease=$PRERELEASE"
+            echo "make_latest=$MAKE_LATEST"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Restore Discord framework if secret available
+        env:
+          SCD_IOS_SDK_048: ${{ secrets.SCD_IOS_SDK_048 }}
+        run: |
+          set -euo pipefail
+          if [ -z "${SCD_IOS_SDK_048:-}" ] || [ ! -f .github/ci/discord-ios-048.enc ]; then
+            exit 0
+          fi
+          expanded="$RUNNER_TEMP/scd-ios-sdk.zip"
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -md sha256 -pass env:SCD_IOS_SDK_048 -in .github/ci/discord-ios-048.enc -out "$expanded"
+          echo "99bc6b3597d31eb332f7d46128b3ae4f1f7a39d340be9d8516b79fce2a9ecbc7  $expanded" | shasum -a 256 -c -
+          mkdir -p vendor/discord-social-sdk
+          unzip -q "$expanded" -d vendor/discord-social-sdk
+          chmod +x vendor/discord-social-sdk/discord_partner_sdk.xcframework/ios-arm64/discord_partner_sdk.framework/discord_partner_sdk
 
       - name: Generate Xcode project
         working-directory: iosApp
         run: xcodegen generate
 
       - name: Build app
+        env:
+          VERSION: ${{ steps.meta.outputs.base_version }}
         run: |
           set -o pipefail
-          VERSION="${GITHUB_REF_NAME#v}"
           CODE="$(grep -m1 'val appVersionCode' app/build.gradle.kts | grep -o '[0-9][0-9]*')"
           test -n "$CODE"
           xcodebuild \
@@ -58,9 +133,14 @@ jobs:
           test -f build/ios/Build/Products/Release-iphoneos/SoundCloud.app/PlugIns/SoundCloudWidget.appex/SoundCloudWidget
 
       - name: Package IPA and TIPA
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
         run: |
-          VERSION="${GITHUB_REF_NAME#v}"
           APP=build/ios/Build/Products/Release-iphoneos/SoundCloud.app
+          framework="$APP/Frameworks/discord_partner_sdk.framework/discord_partner_sdk"
+          if [ -s "$framework" ]; then
+            ldid -S "$framework"
+          fi
           ldid -SiosApp/SoundCloudWidget.entitlements "$APP/PlugIns/SoundCloudWidget.appex/SoundCloudWidget"
           ldid -SiosApp/SoundCloud.entitlements "$APP/SoundCloud"
           rm -rf Payload dist && mkdir Payload dist && cp -R "$APP" Payload/
@@ -70,14 +150,30 @@ jobs:
           ls -la dist
 
       - name: Release notes
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          BASE_VERSION: ${{ steps.meta.outputs.base_version }}
+          PRERELEASE: ${{ steps.meta.outputs.prerelease }}
         run: |
-          VERSION="${GITHUB_REF_NAME#v}"
-          awk -v v="$VERSION" '
-            $0 ~ "^## \\[" v "\\]" {p=1; print; next}
-            p && /^## \[/ {exit}
-            p {print}
-          ' CHANGELOG.md > release_notes.md
-          if [ ! -s release_notes.md ]; then echo "Release $GITHUB_REF_NAME" > release_notes.md; fi
+          extract_section() {
+            awk -v v="$1" '
+              index($0, "## [" v "]") == 1 {p=1; print; next}
+              p && index($0, "## [") == 1 {exit}
+              p {print}
+            ' CHANGELOG.md
+          }
+          extract_section "$VERSION" > release_notes.md
+          if [ ! -s release_notes.md ]; then
+            extract_section "$BASE_VERSION" > release_notes.md
+          fi
+          if [ ! -s release_notes.md ]; then
+            if [ "$PRERELEASE" = "true" ]; then
+              echo "Pre-release $TAG" > release_notes.md
+            else
+              echo "Release $TAG" > release_notes.md
+            fi
+          fi
           {
             echo ""
             echo "---"
@@ -100,9 +196,24 @@ jobs:
         run: |
           grep -E "(^e: |error:|What went wrong|FAILED)" xcode-out.log | head -60 || true
 
+      - name: Upload release packages artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-ipa
+          path: |
+            dist/*.ipa
+            dist/*.tipa
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          target_commitish: ${{ github.event_name == 'workflow_dispatch' && github.sha || '' }}
+          prerelease: ${{ steps.meta.outputs.prerelease == 'true' }}
+          make_latest: ${{ steps.meta.outputs.make_latest }}
           files: |
             dist/*.ipa
             dist/*.tipa

@@ -81,9 +81,9 @@ internal expect fun starDate(seconds: Long): String
 
 @Composable
 internal fun AccountSubtitle() {
-    val until = if (Prefs.star) StarMembership.until(Prefs.userUrn) else 0L
-    val subtitle = if (until in 1L..253402300799L) stringResource(Res.string.star_valid_until, starDate(until))
-        else stringResource(Res.string.account_signed_in)
-    Text(subtitle, style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
-        color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(
+        stringResource(Res.string.account_signed_in),
+        style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+        color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }

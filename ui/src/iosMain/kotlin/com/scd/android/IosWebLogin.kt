@@ -6,8 +6,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import com.scd.android.res.Res
 import com.scd.android.res.cancel
+import com.scd.android.res.import_vk_login_hint
+import com.scd.android.res.import_vk_login_title
 import com.scd.android.res.import_ym_login_hint
 import com.scd.android.res.import_ym_login_title
+import com.scd.android.res.sc_extended
+import com.scd.android.res.sc_link_webview_hint
+import com.scd.android.res.sc_open_browser
 import kotlinx.cinterop.ExperimentalForeignApi
 import org.jetbrains.compose.resources.stringResource
 import platform.CoreGraphics.CGRectMake
@@ -39,6 +44,8 @@ class WebLoginSheet(
     private val hint: String,
     private val cancelText: String,
     private val onCancel: () -> Unit,
+    private val actionText: String? = null,
+    private val onAction: (() -> Unit)? = null,
 ) {
     var onPage: (String?) -> Unit = {}
 
@@ -52,7 +59,7 @@ class WebLoginSheet(
     private val navDelegate = NavDelegate(this)
 
     fun open(url: String) {
-        val root = IosFiles.root ?: return onCancel()
+        val root = IosFiles.presenter() ?: return onCancel()
         val config = WKWebViewConfiguration()
         val view = WKWebView(frame = CGRectMake(0.0, 0.0, 0.0, 0.0), configuration = config)
         view.navigationDelegate = navDelegate
@@ -91,6 +98,14 @@ class WebLoginSheet(
                 onCancel()
             },
         )
+        if (actionText != null && onAction != null) {
+            vc.navigationItem.rightBarButtonItem = UIBarButtonItem(
+                primaryAction = UIAction.actionWithTitle(actionText, image = null, identifier = null) { _ ->
+                    close()
+                    onAction()
+                },
+            )
+        }
         val navigation = UINavigationController(rootViewController = vc)
         navigation.modalInPresentation = true
         nav = navigation
@@ -108,17 +123,19 @@ class WebLoginSheet(
         closed = true
         web?.stopLoading()
         web?.navigationDelegate = null
+        navDelegate.owner = null
         nav?.dismissViewControllerAnimated(true, completion = null)
         nav = null
         web = null
     }
 
 
-    private class NavDelegate(private val owner: WebLoginSheet) : NSObject(), WKNavigationDelegateProtocol {
+    private class NavDelegate(var owner: WebLoginSheet?) : NSObject(), WKNavigationDelegateProtocol {
         @kotlinx.cinterop.ObjCSignatureOverride
         @Suppress("PARAMETER_NAME_CHANGE_ON_OVERRIDE")
         override fun webView(webView: WKWebView, didFinishNavigation: WKNavigation?) {
-            if (!owner.closed) owner.onPage(webView.URL?.absoluteString)
+            val sheet = owner ?: return
+            if (!sheet.closed) sheet.onPage(webView.URL?.absoluteString)
         }
 
         @kotlinx.cinterop.ObjCSignatureOverride
@@ -128,8 +145,9 @@ class WebLoginSheet(
             decidePolicyForNavigationAction: WKNavigationAction,
             decisionHandler: (WKNavigationActionPolicy) -> Unit,
         ) {
+            val sheet = owner
             val url = decidePolicyForNavigationAction.request.URL?.absoluteString
-            val stop = !owner.closed && url != null && owner.onNavigate(url)
+            val stop = sheet != null && !sheet.closed && url != null && sheet.onNavigate(url)
             decisionHandler(if (stop) WKNavigationActionPolicy.WKNavigationActionPolicyCancel else WKNavigationActionPolicy.WKNavigationActionPolicyAllow)
         }
     }
@@ -175,7 +193,7 @@ fun YandexLoginDialog(onDismiss: () -> Unit, onToken: (String) -> Unit) {
     val dismiss by rememberUpdatedState(onDismiss)
     val result by rememberUpdatedState(onToken)
     DisposableEffect(Unit) {
-        val sheet = WebLoginSheet(title, hint, cancel) { dismiss() }
+        val sheet = WebLoginSheet(title, hint, cancel, onCancel = { dismiss() })
         var done = false
         fun check(url: String?): Boolean {
             if (done) return true
@@ -190,6 +208,97 @@ fun YandexLoginDialog(onDismiss: () -> Unit, onToken: (String) -> Unit) {
         sheet.onNavigate = { url -> check(url) }
         sheet.onPage = { url -> check(url) }
         sheet.open(YandexAuth.AUTH_URL)
+        onDispose { sheet.close() }
+    }
+}
+
+object VkAuth {
+    private const val CLIENT_ID = "2685278"
+    const val AUTH_URL =
+        "https://oauth.vk.com/authorize?client_id=$CLIENT_ID&scope=audio,offline&redirect_uri=https://oauth.vk.com/blank.html&display=mobile&response_type=token&v=5.131"
+    private val RAW_TOKEN = Regex("^[A-Za-z0-9._-]{60,}$")
+
+    fun forget() = WebLoginSheet.forgetSites("vk.com", "m.vk.com", "oauth.vk.com", "id.vk.com", "vk.ru")
+
+    fun tokenFrom(raw: String?): String? {
+        val text = raw?.trim().orEmpty()
+        if (text.isEmpty()) return null
+        if (text.contains("access_token=")) {
+            val part = text.substringAfter('#', "").ifEmpty { text.substringAfter('?', "") }
+            return part.split('&')
+                .firstOrNull { it.startsWith("access_token=") }
+                ?.substringAfter('=')
+                ?.let(::percentDecode)
+                ?.takeIf { it.length >= 20 }
+        }
+        if (text.startsWith("vk1.a.") && text.length >= 40) return text
+        if (!text.contains("://") && RAW_TOKEN.matches(text)) return text
+        return null
+    }
+}
+
+@Composable
+fun VkLoginDialog(onDismiss: () -> Unit, onToken: (String) -> Unit) {
+    val title = stringResource(Res.string.import_vk_login_title)
+    val hint = stringResource(Res.string.import_vk_login_hint)
+    val cancel = stringResource(Res.string.cancel)
+    val dismiss by rememberUpdatedState(onDismiss)
+    val result by rememberUpdatedState(onToken)
+    DisposableEffect(Unit) {
+        val sheet = WebLoginSheet(title, hint, cancel, onCancel = { dismiss() })
+        var done = false
+        fun check(url: String?): Boolean {
+            if (done) return true
+            val parsed = url?.let(WebUrl::parse) ?: return false
+            if (parsed.scheme != "https" || parsed.host !in setOf("oauth.vk.com", "oauth.vk.ru")) return false
+            val t = VkAuth.tokenFrom(url) ?: return false
+            done = true
+            Logs.add("import", "vk token received")
+            result(t)
+            return true
+        }
+        sheet.onNavigate = { url -> check(url) }
+        sheet.onPage = { url -> check(url) }
+        sheet.open(VkAuth.AUTH_URL)
+        onDispose { sheet.close() }
+    }
+}
+
+@Composable
+internal actual fun MobileAccessDialog(
+    url: String,
+    onDismiss: () -> Unit,
+    onOpenBrowser: () -> Unit,
+    onCallback: (MobileAuthCallback) -> Unit,
+) {
+    val title = stringResource(Res.string.sc_extended)
+    val hint = stringResource(Res.string.sc_link_webview_hint)
+    val cancel = stringResource(Res.string.cancel)
+    val openBrowser = stringResource(Res.string.sc_open_browser)
+    val dismiss by rememberUpdatedState(onDismiss)
+    val browser by rememberUpdatedState(onOpenBrowser)
+    val result by rememberUpdatedState(onCallback)
+    DisposableEffect(url) {
+        lateinit var sheet: WebLoginSheet
+        sheet = WebLoginSheet(title, hint, cancel, { dismiss() }, openBrowser, { browser() })
+        var done = false
+        fun intercept(target: String?): Boolean {
+            if (target.isNullOrBlank()) return false
+            val cb = MobileAuthParser.parse(target)
+            if (cb != null) {
+                if (!done) {
+                    done = true
+                    Logs.add("auth", "mobile link callback captured")
+                    sheet.close()
+                    result(cb)
+                }
+                return true
+            }
+            return target.startsWith("sc://", ignoreCase = true)
+        }
+        sheet.onNavigate = { target -> intercept(target) }
+        sheet.onPage = { target -> intercept(target) }
+        sheet.open(url)
         onDispose { sheet.close() }
     }
 }

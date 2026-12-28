@@ -165,11 +165,7 @@ internal fun SettingsToggle(title: String, hint: String, value: Boolean, enabled
 
 @Composable
 internal fun SettingsSwitchThumb(value: Boolean, enabled: Boolean = true) {
-    val c = MaterialTheme.colorScheme
-    Switch(value, onCheckedChange = null, enabled = enabled, colors = SwitchDefaults.colors(
-        checkedThumbColor = c.onPrimary, checkedTrackColor = c.primary,
-        uncheckedThumbColor = c.onSurfaceVariant, uncheckedTrackColor = c.onSurface.copy(alpha = .09f),
-        uncheckedBorderColor = c.onSurface.copy(alpha = .25f)))
+    AppSwitch(checked = value, onCheckedChange = null, enabled = enabled)
 }
 
 @Composable
@@ -299,20 +295,25 @@ private fun <K : Any> SettingsRail(
     val groupNames = listOf(stringResource(Res.string.settings_group_app), stringResource(Res.string.settings_group_music),
         stringResource(Res.string.settings_group_system))
     val search = stringResource(Res.string.settings_search_sections)
+    val searchField = LocalSettingsSkin.current?.searchField
     Column(modifier.fillMaxHeight().verticalScroll(scroll).padding(top = 6.dp, bottom = bottom)) {
-        OutlinedTextField(query, setQuery, modifier = Modifier.fillMaxWidth().settingsGlass(RoundedCornerShape(18.dp), frosted = true)
-                .semantics { contentDescription = search },
-            singleLine = true, placeholder = { Text(search, style = MaterialTheme.typography.bodyMedium) },
-            leadingIcon = { Icon(painterResource(Res.drawable.ic_search), null, modifier = Modifier.size(18.dp)) },
-            trailingIcon = if (query.isEmpty()) null else { {
-                IconButton({ setQuery("") }) { Icon(painterResource(Res.drawable.ic_clear),
-                    stringResource(Res.string.cd_clear), modifier = Modifier.size(17.dp)) }
-            } }, shape = RoundedCornerShape(18.dp),
-            colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = Color.Transparent,
-                focusedContainerColor = Color.Transparent, unfocusedBorderColor = Color.Transparent,
-                focusedBorderColor = colors.primary),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }))
+        if (searchField != null) {
+            searchField(query, setQuery, search) { focus.clearFocus() }
+        } else {
+            OutlinedTextField(query, setQuery, modifier = Modifier.fillMaxWidth().settingsGlass(RoundedCornerShape(18.dp), frosted = true)
+                    .semantics { contentDescription = search },
+                singleLine = true, placeholder = { Text(search, style = MaterialTheme.typography.bodyMedium) },
+                leadingIcon = { Icon(painterResource(Res.drawable.ic_search), null, modifier = Modifier.size(18.dp)) },
+                trailingIcon = if (query.isEmpty()) null else { {
+                    IconButton({ setQuery("") }) { Icon(painterResource(Res.drawable.ic_clear),
+                        stringResource(Res.string.cd_clear), modifier = Modifier.size(17.dp)) }
+                } }, shape = RoundedCornerShape(18.dp),
+                colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = Color.Transparent,
+                    focusedContainerColor = Color.Transparent, unfocusedBorderColor = Color.Transparent,
+                    focusedBorderColor = colors.primary),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }))
+        }
         val term = query.trim()
         val visible = pages.filter {
             if (term.isEmpty()) it.parent == null else settingsMatches(term, it.title, it.description)
@@ -428,24 +429,5 @@ internal fun <K : Any> SettingsDirectory(
                     }
             }
         }
-    }
-}
-
-
-@Composable
-internal fun SyncBanner(title: String, message: String, timing: String?, delayed: Boolean, open: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    val tint = if (delayed) colors.tertiary else colors.primary
-    val shape = RoundedCornerShape(14.dp)
-    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 10.dp).settingsAnchor(title).clip(shape)
-        .background(tint.copy(alpha = .08f)).border(1.dp, tint.copy(alpha = .22f), shape)
-        .clickable(role = Role.Button, onClick = open).heightIn(min = 44.dp).padding(horizontal = 12.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(painterResource(Res.drawable.ic_refresh), null, Modifier.size(17.dp), tint = tint)
-        Column(Modifier.weight(1f)) {
-            Text(message, color = colors.onSurface, style = MaterialTheme.typography.bodySmall)
-            if (timing != null) Text(timing, color = tint, style = MaterialTheme.typography.labelSmall)
-        }
-        Icon(painterResource(Res.drawable.ic_chevron_down), null, Modifier.size(14.dp).rotate(-90f), tint = tint)
     }
 }

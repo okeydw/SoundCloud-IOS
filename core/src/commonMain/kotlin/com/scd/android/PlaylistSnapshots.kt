@@ -98,6 +98,7 @@ object PlaylistSnapshots {
         if (list.isEmpty()) return@withContext
         if (!complete && list.size < read(urn).size) return@withContext
         locked(lock) { loaded[urn] = list }
+        if (complete || page == 0) PlaylistArt.snapshotChanged(urn)
         runCatching {
             Fs.writeAtomic(fileFor(urn), json.encodeToString(ListSerializer(Track.serializer()), list).encodeToByteArray())
             stamp(urn)

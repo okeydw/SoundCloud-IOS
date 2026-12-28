@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -300,6 +301,7 @@ fun MainScreen(controller: MediaController?, onSignOut: () -> Unit) {
                     onPlayTile = { list, t -> Playback.play(controller?.queue(), list, t, autoContinue = true) },
                     onOpenArtist = { openArtist = it },
                     onOpenPlaylist = { openPlaylist = it },
+                    onPausePlayback = { controller?.queue()?.pause() },
                 )
                 tab == Tab.Wave -> WaveFeed(
                     controller = controller,
@@ -367,10 +369,29 @@ private fun SearchTab(
     onPlayTile: (List<Track>, Track) -> Unit,
     onOpenArtist: (String) -> Unit,
     onOpenPlaylist: (Playlist) -> Unit,
+    onPausePlayback: () -> Unit,
 ) {
+    var showRecognize by remember { mutableStateOf(false) }
+    var chartWindow by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    var chartTracks by remember { mutableStateOf<List<Track>>(emptyList()) }
+    var chartLoading by remember { mutableStateOf(false) }
+    var chartsMenuOpen by remember { mutableStateOf(false) }
+    val activeChartWindow = if (!Prefs.offline && Search.query.isBlank() && !Search.searched) chartWindow else null
+    LaunchedEffect(activeChartWindow) {
+        if (activeChartWindow == null) return@LaunchedEffect
+        val cached = ChartsStore.cached(activeChartWindow)?.items?.map { it.track }
+        if (cached != null) {
+            chartTracks = cached
+            chartLoading = false
+        } else {
+            chartLoading = true
+            chartTracks = ChartsStore.load(activeChartWindow)?.items?.map { it.track }.orEmpty()
+            chartLoading = false
+        }
+    }
     Box(Modifier.fillMaxSize()) {
         BackHandler(enabled = Search.query.isNotEmpty() || Search.searched) { Search.clear() }
-        val barPad = 76.dp
+        val barPad = if (!Search.searched && Search.query.isBlank() && !Prefs.offline) 124.dp else 76.dp
         val resultsPad = 132.dp
         when {
             Search.searched || Search.loading || Search.error != null -> when (Search.cat) {
@@ -430,11 +451,21 @@ private fun SearchTab(
                     topPadding = resultsPad,
                 )
             }
-            Search.query.isBlank() -> TileGrid(
-                Tiles.items,
-                topPadding = barPad,
-                onLoadMore = { Tiles.loadMore() },
-            ) { onPlayTile(Tiles.items, it) }
+            Search.query.isBlank() -> {
+                val displayed = if (activeChartWindow != null) chartTracks else Tiles.items
+                if (activeChartWindow != null && chartLoading && displayed.isEmpty()) {
+                    Box(Modifier.fillMaxSize().padding(top = barPad), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator()
+                    }
+                } else {
+                    TileGrid(
+                        displayed,
+                        topPadding = barPad,
+                        ranked = activeChartWindow != null,
+                        onLoadMore = if (activeChartWindow == null) ({ Tiles.loadMore() }) else null,
+                    ) { onPlayTile(displayed, it) }
+                }
+            }
         }
 
         Column(Modifier.fillMaxWidth()) {
@@ -457,12 +488,38 @@ private fun SearchTab(
                 keyboardActions = KeyboardActions(onSearch = { Search.search(0) }),
                 leadingIcon = { Icon(painterResource(R.drawable.ic_search), null) },
                 trailingIcon = {
-                    if (Search.query.isNotEmpty()) IconButton(onClick = { Search.clear() }) {
-                        Icon(painterResource(R.drawable.ic_clear), iconLabel(R.drawable.ic_clear))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (Search.query.isNotEmpty()) IconButton(onClick = { Search.clear() }) {
+                            Icon(painterResource(R.drawable.ic_clear), iconLabel(R.drawable.ic_clear))
+                        }
+                        IconButton(onClick = { showRecognize = true }) {
+                            Icon(painterResource(R.drawable.ic_mic), stringResource(R.string.recognize_cd), tint = MaterialTheme.colorScheme.primary)
+                        }
                     }
                 },
             )
 
+            if (!Search.searched && Search.query.isBlank() && !Prefs.offline) {
+                Box(Modifier.padding(bottom = 4.dp)) {
+                    val chipText = if (chartWindow != null) {
+                        "${stringResource(R.string.charts_title)} · ${chartsWindowLabel(chartWindow!!)}"
+                    } else {
+                        stringResource(R.string.charts_title)
+                    }
+                    FilterChip(
+                        selected = chartWindow != null,
+                        onClick = { chartsMenuOpen = true },
+                        label = { Text(chipText) },
+                    )
+                    ChartsWindowMenu(
+                        expanded = chartsMenuOpen,
+                        selected = chartWindow,
+                        glass = false,
+                        onSelect = { chartWindow = it },
+                        onDismiss = { chartsMenuOpen = false },
+                    )
+                }
+            }
             if (Search.searched) {
                 Row(
                     Modifier
@@ -548,6 +605,19 @@ private fun SearchTab(
                 }
             }
         }
+    }
+
+    if (showRecognize) {
+        RecognizeDialog(
+            glass = false,
+            onPausePlayback = onPausePlayback,
+            onPlayTrack = { t -> onPlay(listOf(t), t) },
+            onSearchQuery = { text ->
+                Search.type(text)
+                Search.search(0)
+            },
+            onDismiss = { showRecognize = false },
+        )
     }
 }
 

@@ -20,7 +20,7 @@ internal object MobileApiContract {
         return status >= 500 && code?.endsWith("_refresh_pending") != true && code?.startsWith("soundcloud_") != true
     }
 
-    fun collectionFailure(body: String): ApiHttpException? {
+    fun collectionFailure(body: String, requireSnapshot: Boolean = false): ApiHttpException? {
         if (!pendingCollection(body)) return null
         val sync = objectOf(body)?.get("sync") as? JsonObject
         val error = sync?.text("errorCode")
@@ -30,7 +30,7 @@ internal object MobileApiContract {
             else -> "collection_refresh_pending"
         }
         val collection = objectOf(body)?.get("collection") as? JsonArray
-        if (code == "collection_refresh_pending" && !collection.isNullOrEmpty()) return null
+        if (!requireSnapshot && code == "collection_refresh_pending" && !collection.isNullOrEmpty()) return null
         val retryAfter = (sync?.get("retryAfterSeconds") as? JsonPrimitive)?.longOrNull
         return ApiHttpException(503, """{"code":"$code","message":"The collection is not ready"}""", retryAfter)
     }

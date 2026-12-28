@@ -384,3 +384,252 @@ class YandexSource(private val http: OkHttpClient, private val token: String?) {
         }
     }
 }
+
+sealed class VkRef {
+    data class Playlist(val ownerId: Long, val playlistId: Long, val accessHash: String?) : VkRef()
+    data class UserAudio(val ownerId: Long?) : VkRef()
+    data class Track(val ownerId: Long, val audioId: Long) : VkRef()
+}
+
+class VkSource(private val http: OkHttpClient, private val token: String?) {
+    companion object {
+        const val API = "https://api.vk.com/method"
+        const val API_VERSION = "5.131"
+        const val USER_AGENT = "KateMobileAndroid/56.1 lite-446 (Android 4.4.2; SDK 19; x86; x86; en)"
+        private const val MOBILE_UA = "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
+        private const val PAGE = 200
+        private const val LIMIT = 5000
+        private val HOSTS = setOf("vk.com", "m.vk.com", "www.vk.com", "vk.ru", "m.vk.ru", "www.vk.ru")
+        private val Z_PLAYLIST = Regex("audio_playlist(-?\\d+)_(\\d+)(?:[_/]([A-Za-z0-9]+))?")
+        private val Z_TRACK = Regex("audio(-?\\d+)_(\\d+)")
+        private val PATH_PLAYLIST = Regex("^/music/(?:playlist|album)/(-?\\d+)_(\\d+)(?:_([A-Za-z0-9]+))?/?$")
+        private val PATH_AUDIOS = Regex("^/audios(-?\\d+)/?$")
+        private val PATH_AUDIO = Regex("^/audio(-?\\d+)_(\\d+)/?$")
+        private val PATH_SELF = Regex("^/(?:audio|music|audios)/?$")
+        private val DATA_AUDIO = Regex("data-audio=\"([^\"]+)\"")
+        private val AI_TITLE = Regex("class=\"ai_title\"[^>]*>(.*?)</", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
+        private val AI_ARTIST = Regex("class=\"ai_artist\"[^>]*>(.*?)</", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
+        private val HTML_TAG = Regex("<[^>]+>")
+        private val PAGE_TITLE = Regex("<title>(.*?)</title>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
+        private val PLAYLIST_TITLE = Regex("class=\"[^\"]*AudioPlaylistSnippet__title[^\"]*\"[^>]*>(.*?)</", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
+
+        fun parse(input: String): VkRef? {
+            val raw = input.trim()
+            if (raw.isEmpty()) return null
+            val normalized = if (raw.startsWith("http://", true) || raw.startsWith("https://", true)) {
+                raw
+            } else {
+                val low = raw.lowercase()
+                if (HOSTS.any { low.startsWith("$it/") || low == it }) "https://$raw" else return null
+            }
+            val uri = runCatching { URI(normalized) }.getOrNull() ?: return null
+            val host = uri.host?.lowercase() ?: return null
+            if (host !in HOSTS) return null
+            val params = uri.rawQuery.orEmpty().split('&').mapNotNull { part ->
+                if (part.isEmpty()) null
+                else part.substringBefore('=') to runCatching { java.net.URLDecoder.decode(part.substringAfter('=', ""), "UTF-8") }.getOrDefault("")
+            }.toMap()
+            val accessHash = params["access_hash"]?.takeIf { it.isNotBlank() } ?: params["access_key"]?.takeIf { it.isNotBlank() }
+            params["z"]?.let { z ->
+                Z_PLAYLIST.find(z)?.let { m ->
+                    val owner = m.groupValues[1].toLongOrNull() ?: return@let
+                    val id = m.groupValues[2].toLongOrNull() ?: return@let
+                    val hash = m.groupValues[3].takeIf { it.isNotBlank() } ?: accessHash
+                    return VkRef.Playlist(owner, id, hash)
+                }
+                Z_TRACK.find(z)?.let { m ->
+                    val owner = m.groupValues[1].toLongOrNull() ?: return@let
+                    val id = m.groupValues[2].toLongOrNull() ?: return@let
+                    return VkRef.Track(owner, id)
+                }
+            }
+            if (params["act"]?.startsWith("audio_playlist") == true) {
+                Z_PLAYLIST.find(params["act"]!!)?.let { m ->
+                    val owner = m.groupValues[1].toLongOrNull() ?: return@let
+                    val id = m.groupValues[2].toLongOrNull() ?: return@let
+                    val hash = m.groupValues[3].takeIf { it.isNotBlank() } ?: accessHash
+                    return VkRef.Playlist(owner, id, hash)
+                }
+            }
+            val path = uri.path.orEmpty()
+            PATH_PLAYLIST.find(path)?.let { m ->
+                val owner = m.groupValues[1].toLongOrNull() ?: return@let
+                val id = m.groupValues[2].toLongOrNull() ?: return@let
+                val hash = m.groupValues[3].takeIf { it.isNotBlank() } ?: accessHash
+                return VkRef.Playlist(owner, id, hash)
+            }
+            PATH_AUDIO.find(path)?.let { m ->
+                val owner = m.groupValues[1].toLongOrNull() ?: return@let
+                val id = m.groupValues[2].toLongOrNull() ?: return@let
+                return VkRef.Track(owner, id)
+            }
+            PATH_AUDIOS.find(path)?.let { m ->
+                return VkRef.UserAudio(m.groupValues[1].toLongOrNull())
+            }
+            if (PATH_SELF.matches(path)) return VkRef.UserAudio(null)
+            return null
+        }
+
+        private fun unescapeHtml(raw: String): String = raw
+            .replace("&quot;", "\"")
+            .replace("&#34;", "\"")
+            .replace("&#039;", "'")
+            .replace("&#39;", "'")
+            .replace("&apos;", "'")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&nbsp;", " ")
+            .replace("&amp;", "&")
+            .let { text ->
+                Regex("&#(\\d+);").replace(text) { m ->
+                    m.groupValues[1].toIntOrNull()?.takeIf { it in 1..0xFFFF }?.toChar()?.toString() ?: m.value
+                }
+            }
+    }
+
+    private fun api(method: String, params: Map<String, String>): JsonElement {
+        val t = token?.trim().orEmpty()
+        if (t.isEmpty()) throw ImportException("vk_token", "vk token required")
+        val query = (params + ("v" to API_VERSION)).entries.joinToString("&") { (k, v) ->
+            "$k=${java.net.URLEncoder.encode(v, "UTF-8")}"
+        }
+        val req = Request.Builder()
+            .url("$API/$method?$query")
+            .header("Authorization", "Bearer $t")
+            .header("User-Agent", USER_AGENT)
+            .header("Accept", "application/json")
+            .build()
+        http.newCall(req).execute().use { res ->
+            if (res.code == 401 || res.code == 403) throw ImportException("vk_token", "HTTP ${res.code}")
+            if (!res.isSuccessful) throw ImportException("unavailable", "HTTP ${res.code}")
+            val body = runCatching { importJson.parseToJsonElement(res.body?.string().orEmpty()) }.getOrNull() as? JsonObject
+                ?: throw ImportException("parse", "bad vk json")
+            val err = body["error"] as? JsonObject
+            if (err != null) {
+                val code = err.s("error_code")?.toIntOrNull()
+                val msg = err.s("error_msg") ?: "vk error $code"
+                if (code in setOf(5, 15, 25, 27, 28, 201, 203, 1117)) throw ImportException("vk_token", msg)
+                throw ImportException("unavailable", msg)
+            }
+            return body["response"] ?: throw ImportException("parse", "missing vk response")
+        }
+    }
+
+    private fun toTrack(e: JsonElement?): ExtTrack? {
+        val title = e.s("title")?.trim().orEmpty()
+        if (title.isEmpty()) return null
+        val artist = e.s("artist")?.trim().orEmpty()
+        val durSec = e.s("duration")?.toLongOrNull() ?: 0L
+        return ExtTrack(title, artist, durSec.coerceAtLeast(0L) * 1000L)
+    }
+
+    private fun loadPages(extra: Map<String, String>, onProgress: (Int) -> Unit): List<ExtTrack> {
+        val out = ArrayList<ExtTrack>()
+        var offset = 0
+        while (offset < LIMIT) {
+            val resp = api("audio.get", extra + mapOf("count" to PAGE.toString(), "offset" to offset.toString()))
+            val items = resp.arr("items")
+            if (items.isEmpty()) break
+            for (item in items) {
+                toTrack(item)?.let(out::add)
+                if (out.size >= LIMIT) break
+            }
+            onProgress(out.size)
+            val total = resp.s("count")?.toIntOrNull()
+            offset += items.size
+            if (items.size < PAGE || (total != null && offset >= total) || out.size >= LIMIT) break
+        }
+        return out
+    }
+
+    private fun scrapePlaylist(ref: VkRef.Playlist, onProgress: (Int) -> Unit): ExtList {
+        val suffix = ref.accessHash?.takeIf { it.isNotBlank() }?.let { "_$it" }.orEmpty()
+        val url = "https://m.vk.com/music/playlist/${ref.ownerId}_${ref.playlistId}$suffix"
+        val req = Request.Builder()
+            .url(url)
+            .header("User-Agent", MOBILE_UA)
+            .header("Accept-Language", "ru-RU,ru;q=0.9,en;q=0.8")
+            .build()
+        val html = http.newCall(req).execute().use { res ->
+            if (!res.isSuccessful) throw ImportException("unavailable", "HTTP ${res.code}")
+            res.body?.string().orEmpty()
+        }
+        val title = (PLAYLIST_TITLE.find(html)?.groupValues?.get(1) ?: PAGE_TITLE.find(html)?.groupValues?.get(1))
+            ?.replace(HTML_TAG, "")
+            ?.let(::unescapeHtml)
+            ?.replace(Regex("\\s*[|—–-]\\s*(?:VK|ВКонтакте).*$", RegexOption.IGNORE_CASE), "")
+            ?.trim()
+            ?.takeIf { it.isNotBlank() }
+            ?: "VK Music"
+        val out = ArrayList<ExtTrack>()
+        for (m in DATA_AUDIO.findAll(html)) {
+            val raw = unescapeHtml(m.groupValues[1])
+            val arr = runCatching { importJson.parseToJsonElement(raw) as? JsonArray }.getOrNull() ?: continue
+            val t = arr.getOrNull(3)?.let { (it as? JsonPrimitive)?.contentOrNull }?.let(::unescapeHtml)?.trim().orEmpty()
+            val a = arr.getOrNull(4)?.let { (it as? JsonPrimitive)?.contentOrNull }?.let(::unescapeHtml)?.trim().orEmpty()
+            val durSec = arr.getOrNull(5)?.let { (it as? JsonPrimitive)?.contentOrNull }?.toLongOrNull() ?: 0L
+            if (t.isNotEmpty()) out.add(ExtTrack(t, a, durSec.coerceAtLeast(0L) * 1000L))
+            if (out.size >= LIMIT) break
+        }
+        if (out.isEmpty()) {
+            val titles = AI_TITLE.findAll(html).map { unescapeHtml(it.groupValues[1].replace(HTML_TAG, "")).trim() }.toList()
+            val artists = AI_ARTIST.findAll(html).map { unescapeHtml(it.groupValues[1].replace(HTML_TAG, "")).trim() }.toList()
+            val count = minOf(titles.size, artists.size, LIMIT)
+            for (i in 0 until count) {
+                if (titles[i].isNotEmpty()) out.add(ExtTrack(titles[i], artists[i], 0L))
+            }
+        }
+        onProgress(out.size)
+        return ExtList(title, out)
+    }
+
+    fun myAudio(onProgress: (Int) -> Unit = {}): ExtList {
+        val tracks = loadPages(emptyMap(), onProgress)
+        if (tracks.isEmpty()) throw ImportException("empty", "empty vk audio")
+        return ExtList("VK Music", tracks)
+    }
+
+    fun userAudio(ownerId: Long?, onProgress: (Int) -> Unit = {}): ExtList {
+        val params = if (ownerId != null) mapOf("owner_id" to ownerId.toString()) else emptyMap()
+        val tracks = loadPages(params, onProgress)
+        if (tracks.isEmpty()) throw ImportException("empty", "empty vk audio")
+        return ExtList("VK Music", tracks)
+    }
+
+    fun playlist(ref: VkRef.Playlist, onProgress: (Int) -> Unit = {}): ExtList {
+        if (!token.isNullOrBlank()) {
+            val apiResult = runCatching {
+                val base = mutableMapOf("owner_id" to ref.ownerId.toString(), "playlist_id" to ref.playlistId.toString())
+                ref.accessHash?.takeIf { it.isNotBlank() }?.let { base["access_key"] = it }
+                val title = runCatching { api("audio.getPlaylistById", base).s("title") }.getOrNull()
+                    ?.takeIf { it.isNotBlank() } ?: "VK Music"
+                val tracksParams = mutableMapOf("owner_id" to ref.ownerId.toString(), "album_id" to ref.playlistId.toString())
+                ref.accessHash?.takeIf { it.isNotBlank() }?.let { tracksParams["access_key"] = it }
+                ExtList(title, loadPages(tracksParams, onProgress))
+            }
+            val err = apiResult.exceptionOrNull()
+            if (err is ImportException && err.code == "vk_token") throw err
+            val list = apiResult.getOrNull()
+            if (list != null && list.tracks.isNotEmpty()) return list
+        }
+        val scraped = runCatching { scrapePlaylist(ref, onProgress) }.getOrNull()
+        if (scraped != null && scraped.tracks.isNotEmpty()) return scraped
+        if (token.isNullOrBlank()) throw ImportException("vk_token", "vk sign-in required")
+        throw ImportException("empty", "empty vk playlist")
+    }
+
+    fun track(ref: VkRef.Track): ExtList {
+        val resp = api("audio.getById", mapOf("audios" to "${ref.ownerId}_${ref.audioId}")) as? JsonArray
+            ?: throw ImportException("parse", "bad vk track response")
+        val tracks = resp.mapNotNull { toTrack(it) }
+        if (tracks.isEmpty()) throw ImportException("empty", "vk track not found")
+        val title = tracks.first().let { if (it.artist.isNotBlank()) "${it.artist} — ${it.title}" else it.title }
+        return ExtList(title, tracks)
+    }
+
+    fun fetch(ref: VkRef, onProgress: (Int) -> Unit = {}): ExtList = when (ref) {
+        is VkRef.Playlist -> playlist(ref, onProgress)
+        is VkRef.UserAudio -> userAudio(ref.ownerId, onProgress)
+        is VkRef.Track -> track(ref)
+    }
+}

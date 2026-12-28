@@ -800,6 +800,7 @@
     <string name="remove_album">移除已保存的专辑</string>
     <string name="sleep_custom_minutes">分钟（1–1440）</string>
     <string name="sleep_custom_start">开始</string>
+    <string name="ios_car_shortcut">在 iOS 17 及更高版本中，在快捷指令中为设备创建蓝牙自动化，选择立即运行，再添加 SoundCloud Auto 操作。</string>
     <string name="ios_car_automation">要在应用关闭时启动，请在「快捷指令」中为设备创建蓝牙自动化。选择「立即运行」，并添加「打开 App」操作，选取 SoundCloud。</string>
     <string name="video_artwork">用视频替代封面</string>
     <string name="image_eyedropper">从图片取色</string>
@@ -849,4 +850,23 @@
     <string name="quality_uq_label">最高音质 · UQ</string>
     <string name="playlist_pinned">已置顶</string>
     <string name="presence_summary">在 Discord 状态中显示当前歌曲</string>
+    <string name="recap_title">%1$d 年度回顾</string>
+    <string name="recap_intro">用音乐回顾这一年</string>
+    <string name="recap_minutes">分钟音乐</string>
+    <string name="recap_days">连续收听 · %1$d 天</string>
+    <string name="recap_artist">你的年度艺人</string>
+    <string name="recap_night">夜猫子</string>
+    <string name="recap_morning">早起鸟</string>
+    <string name="recap_day">日间听众</string>
+    <string name="recap_evening">傍晚听众</string>
+    <string name="recap_share">占播放量的 %1$d%%</string>
+    <string name="recap_peak">最爱的一天 · %1$s    高峰时间 · %2$d:00</string>
+    <string name="recap_outro">%1$d 年再见</string>
+    <string name="recap_again">从头播放</string>
+    <string name="recap_empty">播放记录还不足以生成年终回顾</string>
+    <string name="recap_next">下一页</string>
+    <string name="recap_gift">赠送 Star</string>
+    <string name="recap_get_star">获取 Star</string>
+    <string name="keep_player_awake">保持屏幕常亮</string>
+    <string name="keep_player_awake_hint">展开播放器时生效</string>
 </resources>

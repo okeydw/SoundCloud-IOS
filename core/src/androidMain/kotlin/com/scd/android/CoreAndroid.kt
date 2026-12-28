@@ -8,6 +8,7 @@ fun Prefs.init(context: Context) {
     blurAvailable = { BlurSupport.available }
     onCacheLimitChanged = { MediaCache.applyLimit() }
     init(AndroidKvStore(context, "prefs"))
+    BatterySaver.start(context)
 }
 
 fun Endpoints.init(context: Context) = init(AndroidKvStore(context, "endpoints"))

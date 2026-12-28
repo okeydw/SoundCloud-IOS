@@ -800,6 +800,7 @@
     <string name="remove_album">Quitar álbum guardado</string>
     <string name="sleep_custom_minutes">Minutos (1–1440)</string>
     <string name="sleep_custom_start">Iniciar</string>
+    <string name="ios_car_shortcut">En iOS 17 o posterior, crea una automatización Bluetooth para tu dispositivo en Atajos. Selecciona la ejecución inmediata y añade la acción SoundCloud Auto.</string>
     <string name="ios_car_automation">Para iniciar la app cerrada, crea una automatización Bluetooth para tu dispositivo en Atajos. Selecciona «Ejecutar inmediatamente» y añade «Abrir app» para SoundCloud.</string>
     <string name="video_artwork">Vídeo en lugar de portada</string>
     <string name="image_eyedropper">Elegir un color de una imagen</string>
@@ -849,4 +850,23 @@
     <string name="quality_uq_label">Máxima · UQ</string>
     <string name="playlist_pinned">Fijada</string>
     <string name="presence_summary">Mostrar la canción en tu estado de Discord</string>
+    <string name="recap_title">Tu resumen de %1$d</string>
+    <string name="recap_intro">Tu año en música</string>
+    <string name="recap_minutes">Minutos de música</string>
+    <string name="recap_days">Sin parar · %1$d días</string>
+    <string name="recap_artist">Tu artista principal</string>
+    <string name="recap_night">Ave nocturna</string>
+    <string name="recap_morning">Madrugador</string>
+    <string name="recap_day">Oyente diurno</string>
+    <string name="recap_evening">Oyente vespertino</string>
+    <string name="recap_share">%1$d%% de tus reproducciones</string>
+    <string name="recap_peak">Día favorito · %1$s    Hora punta · %2$d:00</string>
+    <string name="recap_outro">Nos vemos en %1$d</string>
+    <string name="recap_again">Desde el principio</string>
+    <string name="recap_empty">Aún faltan escuchas para tu resumen</string>
+    <string name="recap_next">Siguiente</string>
+    <string name="recap_gift">Regalar Star</string>
+    <string name="recap_get_star">Obtener Star</string>
+    <string name="keep_player_awake">Mantener la pantalla encendida</string>
+    <string name="keep_player_awake_hint">Mientras el reproductor esté abierto a pantalla completa</string>
 </resources>

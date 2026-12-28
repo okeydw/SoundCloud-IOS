@@ -13,21 +13,22 @@ import org.jetbrains.compose.resources.stringResource
 @Composable
 internal fun QualityMenu(title: String, selected: String, choose: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
-    val options = listOf(Prefs.QUALITY_AUTO to stringResource(Res.string.stream_quality_auto),
-        Prefs.QUALITY_SQ to stringResource(Res.string.quality_sq_label), Prefs.QUALITY_HQ to stringResource(Res.string.quality_hq_label), Prefs.QUALITY_UQ to stringResource(Res.string.quality_uq_label))
+    val options = listOf(
+        PickerOption(Prefs.QUALITY_AUTO, stringResource(Res.string.stream_quality_auto)),
+        PickerOption(Prefs.QUALITY_SQ, stringResource(Res.string.quality_sq_label)),
+        PickerOption(Prefs.QUALITY_HQ, stringResource(Res.string.quality_hq_label)),
+        PickerOption(Prefs.QUALITY_UQ, stringResource(Res.string.quality_uq_label), enabled = Prefs.star, badge = if (Prefs.star) null else "STAR"),
+    )
     val shown = if (selected == Prefs.QUALITY_UQ && !Prefs.star) Prefs.QUALITY_HQ else selected
-    Row(Modifier.fillMaxWidth().settingsAnchor(title).clickable { open = true }.heightIn(min = 48.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        Text(title, Modifier.weight(1f))
-        Box {
-            Text(options.firstOrNull { it.first == shown }?.second.orEmpty() + " ▾",
-                color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 8.dp))
-            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-                options.forEach { (value, label) ->
-                    DropdownMenuItem(text = { Text(label) }, enabled = value != Prefs.QUALITY_UQ || Prefs.star,
-                        onClick = { open = false; choose(value) })
-                }
-            }
-        }
+    val valueLabel = options.firstOrNull { it.id == shown }?.title.orEmpty()
+    AppDropdownRow(title = title, valueLabel = valueLabel) { open = true }
+    if (open) {
+        AppPickerDialog(
+            title = title,
+            options = options,
+            selectedId = shown,
+            onDismiss = { open = false },
+            onSelect = choose,
+        )
     }
 }

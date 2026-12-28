@@ -12,7 +12,8 @@ import org.jetbrains.compose.resources.DrawableResource
 @Composable
 internal fun TrackPresetButton(label: String, saved: Boolean, enabled: Boolean, onClick: () -> Unit) {
     val p = LocalGlass.current
-    val glow = if (saved) Modifier.softShadow(CircleShape, 14.dp, p.accent.copy(alpha = 0.55f)) else Modifier
+    val fx = LocalFx.current
+    val glow = if (saved && fx.glow) Modifier.softShadow(CircleShape, 14.dp, p.accent.copy(alpha = 0.55f)) else Modifier
     Text(label, style = GlassType.rowTitle, color = if (!enabled) p.text3 else if (saved) p.accent else p.text,
         modifier = glow.glass(CircleShape, p, shadow = 0.dp, tint = if (saved) p.glowStrong else Color.Unspecified,
             borderColor = if (saved) p.accent.copy(alpha = 0.55f) else Color.Unspecified)

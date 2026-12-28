@@ -2,7 +2,7 @@
 <a href="../../README.md"><img src="https://img.shields.io/badge/RU-777777?style=flat-square" alt="Русский"/></a>
 <a href="README.en.md"><img src="https://img.shields.io/badge/EN-777777?style=flat-square" alt="English"/></a>
 <a href="README.be.md"><img src="https://img.shields.io/badge/BE-777777?style=flat-square" alt="Беларуская"/></a>
-<a href="README.zh.md"><img src="https://img.shields.io/badge/ZH-0048FF?style=flat-square" alt="中文"/></a>
+<a href="README.zh.md"><img src="https://img.shields.io/badge/ZH-FF5500?style=flat-square" alt="中文"/></a>
 <a href="README.de.md"><img src="https://img.shields.io/badge/DE-777777?style=flat-square" alt="Deutsch"/></a>
 <a href="README.fr.md"><img src="https://img.shields.io/badge/FR-777777?style=flat-square" alt="Français"/></a>
 <a href="README.es.md"><img src="https://img.shields.io/badge/ES-777777?style=flat-square" alt="Español"/></a>
@@ -11,187 +11,172 @@
 </p>
 
 <p align="center">
-<a href="https://github.com/okeydw/SoundCloud-iOS/releases/latest">
-<img src="../icon.png" width="160px" />
+<a href="https://github.com/okeydw/SoundCloud-IOS/releases/latest">
+<img src="../icon.png" width="160px" alt="SoundCloud iOS" />
 </a>
 </p>
 
 <h1 align="center">SoundCloud iOS</h1>
 
 <p align="center">
-<b>[<a href="https://github.com/zxcloli666/SoundCloud-Desktop">桌面版</a>] · [<a href="https://github.com/okeydw/SoundCloud-Android">Android 版</a>]</b><br>
-<b>非官方 SoundCloud iPhone 与 iPad 客户端</b><br>
-无广告 · 无验证码 · 无审查
+<b>非官方 SoundCloud iPhone 和 iPad 客户端</b><br>
+电台 · 歌单 · 离线音乐
 </p>
 
 <p align="center">
-<a href="https://github.com/okeydw/SoundCloud-iOS/releases/latest">
-<img src="https://img.shields.io/github/v/release/okeydw/SoundCloud-iOS?style=for-the-badge&logo=github&color=0048FF&label=VERSION" alt="Version"/>
-</a>
-
-<a href="https://github.com/okeydw/SoundCloud-iOS/releases">
-<img src="https://img.shields.io/github/downloads/okeydw/SoundCloud-iOS/total?style=for-the-badge&logo=github&color=0048FF&label=Downloads" alt="Downloads"/>
-</a>
-
-<a href="../../LICENSE">
-<img src="https://img.shields.io/badge/License-MIT-0048FF?style=for-the-badge" alt="License"/>
-</a>
+<a href="https://github.com/okeydw/SoundCloud-IOS/releases/latest"><img src="https://img.shields.io/github/v/release/okeydw/SoundCloud-IOS?style=for-the-badge&logo=github&color=FF5500&label=VERSION" alt="Version"/></a>
+<a href="https://github.com/okeydw/SoundCloud-IOS/releases"><img src="https://img.shields.io/github/downloads/okeydw/SoundCloud-IOS/total?style=for-the-badge&logo=github&color=FF5500&label=Downloads" alt="Downloads"/></a>
+<a href="../../LICENSE"><img src="https://img.shields.io/badge/License-MIT-FF5500?style=for-the-badge" alt="License"/></a>
 </p>
 
 <p align="center">
-<a href="https://github.com/okeydw/SoundCloud-iOS/releases/latest">
-<img src="https://img.shields.io/badge/下载_IPA-0048FF?style=for-the-badge&logo=apple&logoColor=white" alt="Download IPA"/>
-</a>
+<a href="https://github.com/zxcloli666/SoundCloud-Desktop"><img src="https://img.shields.io/badge/Desktop-777777?style=for-the-badge&logo=github&logoColor=white" alt="Desktop"/></a>
+<a href="https://github.com/okeydw/SoundCloud-IOS/releases/latest"><img src="https://img.shields.io/badge/下载_IPA-FF5500?style=for-the-badge&logo=apple&logoColor=white" alt="下载 IPA"/></a>
+<a href="https://github.com/okeydw/SoundCloud-Android"><img src="https://img.shields.io/badge/Android-777777?style=for-the-badge&logo=android&logoColor=white" alt="Android"/></a>
+</p>
+
+<p align="center">
+<a href="https://t.me/soundcloud_desktop"><b>Telegram</b></a> |
+<a href="https://discord.gg/Au3ebtfYu3"><b>Discord</b></a> |
+<a href="https://getsoundcloud.app/"><b>官网</b></a> |
+<a href="https://docs.getsoundcloud.app/install/ios"><b>iOS 安装</b></a>
 </p>
 
 ---
 
 ## 这是什么？
 
-**SoundCloud iOS** 是一款原生的 iPhone 与 iPad SoundCloud 客户端，与 [SoundCloud-Desktop](https://github.com/zxcloli666/SoundCloud-Desktop) 同步。
+SoundCloud iOS 是基于 Kotlin、Compose Multiplatform 和 AVFoundation 的 iPhone / iPad 原生客户端。登录与曲库和 [SoundCloud-Desktop](https://github.com/zxcloli666/SoundCloud-Desktop) 互通，点赞、歌单和历史记录可在多设备间同步。
 
-使用 **Kotlin + Compose Multiplatform** 编写，采用桌面版风格的 Glass 界面。目前处于测试阶段。
+---
+
+<p align="center">
+<a href="https://github.com/okeydw/SoundCloud-IOS/releases/latest"><img src="https://raw.githubusercontent.com/okeydw/SoundCloud-IOS/fd5cfc86cae9d40f0ef3b605e5ca57ee36c1aaf9/readme/poster-zh.webp" width="100%" alt="SoundCloud iOS 概览：电台、Shazam、排行榜、MV、主页样式、年度回顾、均衡器与 8D" /></a>
+</p>
+
+---
+
+> [!WARNING]
+> **免费功能与 Star 订阅说明**
+>
+> 软件可以免费使用，没有广告和验证码。**Star** 为可选订阅，用于解锁额外功能并分担服务器费用。
+>
+> - **免费：** HQ 音质、漫游电台、Shazam、排行榜、歌词、MV、歌单与点赞、离线与缓存、10 段均衡器、变速变调、导入、主题与 RGB 调色盘、年度回顾、最多 10 个超级赞、SoundCloud Auto。
+> - **Star：** UQ 音质、声音场景（8D、混响、低音增强、速度场景）、专属无排队服务器、主页装扮（光环、昵称字体、渐变与发光）、年度回顾主题、无限超级赞。
+> - **主页标签：** 在标签商店单独购买，不需要 Star 订阅。
+
+---
+
+## 实机效果
+
+### 动态歌词
+
+<img src="https://raw.githubusercontent.com/okeydw/SoundCloud-IOS/fd5cfc86cae9d40f0ef3b605e5ca57ee36c1aaf9/readme/live-lyrics-zh.webp" width="100%" alt="动态歌词" />
+
+支持逐字、逐词和整行高亮。没有歌词时可通过 LRCLIB 搜索、微调时间轴并保存在本地。
+
+### 播放器内 MV
+
+<img src="https://raw.githubusercontent.com/okeydw/SoundCloud-IOS/fd5cfc86cae9d40f0ef3b605e5ca57ee36c1aaf9/readme/live-clips-zh.webp" width="100%" alt="播放器内 MV" />
+
+如果歌曲带有 MV，可在设置中选择替换方形封面或铺满整个播放器背景。
+
+---
+
+<details>
+<summary><b>与官方 SoundCloud 对比</b></summary>
+
+| 功能 | 官方 SoundCloud | SoundCloud iOS |
+| --- | :---: | :---: |
+| 无广告、无验证码 | 否 | 是 |
+| 多语言界面（含中文） | 否 | 是 |
+| 漫游电台与声音指纹 | 否 | 是 |
+| 内置 Shazam 与排行榜 | 否 | 是 |
+| 歌词与播放器 MV | 部分 | 是 |
+| 10 段均衡器、变速变调 | 否 | 是 |
+| 声音场景（8D、混响、低音增强） | 否 | 是（Star） |
+| 离线曲库与缓存 | 订阅 | 是 |
+| 年度回顾 | 部分 | 是（扩展主题需 Star） |
+| 导入 Spotify / Yandex / YouTube / VK | 否 | 是 |
+| 主题与 RGB 调色盘 | 否 | 是 |
+| 主页装扮（昵称、光环） | 否 | 是（Star） |
+| SoundCloud Auto（iOS 17+ 快捷指令） | 否 | 是 |
+
+</details>
 
 ---
 
 ## 下载
 
-前往 [发布页面](https://github.com/okeydw/SoundCloud-iOS/releases/latest) 下载所需的文件：
+前往 [发布页](https://github.com/okeydw/SoundCloud-IOS/releases/latest) 下载需要的安装包：
 
 | 文件 | 安装方式 |
 | --- | --- |
 | `SoundCloud-iOS-vX.Y.Z.tipa` | TrollStore |
-| `SoundCloud-iOS-vX.Y.Z.ipa` | AltStore, SideStore, Sideloadly |
+| `SoundCloud-iOS-vX.Y.Z.ipa` | AltStore、SideStore、Sideloadly |
 
-**系统要求：** iOS 15.0 或更高版本。该构建未使用 Apple 证书签名，只能通过这些工具安装。
+需要 iOS 15.0 或更高版本。安装包未经过 Apple 签名，需使用上述工具侧载。[安装说明](https://docs.getsoundcloud.app/install/ios)。
 
-**安装方法：** 分步教程请看[这里](https://docs.getsoundcloud.app/install/ios)。
-
-**iOS 暂不支持：** 导入、SoundCloud Auto、音频输出选择以及应用内更新。
+*(部分截图来自外观一致的 Android 毛玻璃版本。)*
 
 ---
 
 ## 如何登录
 
-接下来是登录，可以通过 SoundCloud，也可以扫描桌面版的二维码。
-
-1. **桌面版二维码（推荐）。** 在 [SoundCloud-Desktop](https://github.com/zxcloli666/SoundCloud-Desktop) 中打开 设置 -> 账号 -> 将会话转移到其他设备，然后扫描二维码。
-2. **手机二维码。** 在登录界面点击"显示登录二维码"，在已登录的设备上扫描。
-3. **通过浏览器。** "通过浏览器登录"按钮会打开普通的 SoundCloud 登录页。之后如果在别处登录，此会话可能会失效。
+1. **桌面端扫码（推荐）。** 在 [SoundCloud-Desktop](https://github.com/zxcloli666/SoundCloud-Desktop) 打开 设置 -> 账号 -> 传输会话到其他设备，扫描二维码即可。
+2. **手机扫码。** 在登录页点击“显示登录二维码”，用已登录设备扫描。
+3. **浏览器登录。** 使用 SoundCloud 网页登录，在其他设备登录时会话可能被重置。
 
 ---
 
-## 截图
+## 功能一览
 
-> 背景色、强调色和文字颜色可通过 RGB 调色板修改，还可以添加背景图片和效果。
-
-<p align="center">
-<img src="../screenshots/full/wave.png" width="24%" />
-<img src="../screenshots/full/player.png" width="24%" />
-<img src="../screenshots/full/search.png" width="24%" />
-<img src="../screenshots/full/suggestions.png" width="24%" />
-</p>
-<p align="center">
-<img src="../screenshots/full/library.png" width="24%" />
-<img src="../screenshots/full/playlists.png" width="24%" />
-<img src="../screenshots/full/settings.png" width="24%" />
-</p>
+- **漫游电台与声音指纹**：按点赞和历史推荐，指纹卡片可折叠，全屏电台支持滑动和进度拖动。
+- **Shazam 与排行榜**：麦克风识别身边歌曲，搜索页内置 24 小时、7 天、30 天榜单。
+- **年度回顾**：幻灯片故事、声音星系、Top 50 歌曲、听歌时期与分享海报。
+- **主页装扮与标签商店**：光环、字体、渐变与昵称发光（Star），以及带预览的单独标签包。
+- **音效**：10 段均衡器、预设、变速、变调与前级增益。8D、混响和低音增强需 Star。
+- **播放器与曲库**：动态歌词、可拖拽队列、Spotify 风格艺人列表、本地与云端歌单。
+- **离线与省电**：无网播放缓存、离线头像、HLS 完整性校验、手动及系统低电量模式联动、日志导出。
+- **导入与自动化**：YouTube / YouTube Music、Spotify、Yandex Music、VK Music、TXT / CSV / M3U，以及 iOS 17+ 快捷指令。
 
 ---
 
-## 功能
+## 反馈与社区
 
-### 音乐
+交流与提问：[Discord](https://discord.gg/Au3ebtfYu3) | [Telegram](https://t.me/soundcloud_desktop) | [节点状态](https://status.soundcloud-desktop.fun/)
 
-- **音浪与推荐** - 基于点赞和收听历史的自研推荐系统
-- **搜索** - 曲目、艺人、播放列表、专辑以及氛围搜索（神经网络根据上下文挑选曲目）
-- **播放器** - 随机播放、循环、播放队列、歌词、喜欢与不喜欢。在展开的播放器中点击艺人姓名可打开其主页；在曲目列表中点击姓名则会播放曲目。
-- **均衡器** - 内置预设，也可以创建自己的预设
-- **速度与音高** - 调整速度时保持音高、让音高随速度变化，或以半音为单位独立调节音高。控制项位于均衡器设置中。
-- **自定义图片** - 从照片中选择、更换或移除背景，在外观设置中调整模糊和暗度。播放列表封面可通过其菜单更换。
-- **播放列表** - 与 SoundCloud 同步的本地播放列表，可公开或私密，拖动即可调整曲目顺序并保存
-- **排序与喜欢歌曲的顺序** - 在“我”的歌曲列表上方，通过小图标按标题、艺人、时长等字段排序。“更改顺序”可手动移动喜欢的歌曲，顺序保存在设备上并用于播放。播放列表中没有排序控件。
-- **历史与统计** - 收听时长、热门曲目和艺人、按天和按小时的图表
-- **个人主页** - 关注与取消关注，SoundCloud 主页中的链接
-
-### 离线模式
-
-- 下载曲目和播放列表，带缓存的离线模式
-- **HLS 修复** - 播放前检查已保存的歌曲，也可在“设置 → 存储 → 检查完整性”中手动检查下载和缓存。损坏的下载会被修复或在联网时重新下载；不完整的缓存会被删除并在播放时重新加载。当前歌曲会被跳过，结果会显示剩余文件数。
+可在“设置 -> 日志 -> 导出”获取日志并附在 [GitHub Issue](https://github.com/okeydw/SoundCloud-IOS/issues/new/choose) 中。
 
 ---
 
-## 反馈
-社区: [Discord](https://discord.gg/Au3ebtfYu3)
+## 技术栈与构建
 
-发现了 bug 或有想法？最简单的方式是"设置 -> 关于系统 -> iOS 应用支持"或在 Discord 中创建工单。也可以手动 [提交 issue](https://github.com/okeydw/SoundCloud-Android/issues/new/choose) 并附上日志："设置 -> 日志 -> 复制"。
-
----
-
-## 技术栈
-
-| 层 | 技术 |
+| 层级 | 技术 |
 | --- | --- |
 | 语言 | Kotlin |
-| UI | Compose Multiplatform, Haze（玻璃效果） |
-| 音频 | AVFoundation，后台播放与锁屏控制 |
-| 网络 | NSURLSession，kotlinx.serialization |
-| 图片 | Coil 3 |
-| 相机 | AVFoundation（二维码扫描） |
-| 存储 | NSUserDefaults（设置、会话），下载和播放列表的 JSON 索引 |
+| UI | Compose Multiplatform, Haze（毛玻璃） |
+| 音频 | AVFoundation, `MTAudioProcessingTap` |
+| 网络 | NSURLSession, kotlinx.serialization, SoundCloud Core (Rust) |
+| 存储 | NSUserDefaults，JSON 下载与歌单索引 |
 
-后端: [SoundCloud-Backend](https://github.com/zxcloli666/SoundCloud-Backend).
-
-服务器状态请看 [这里](https://status.soundcloud-desktop.fun/)
-
-**兼容性：** iOS 15.0 或更高版本，iPhone 与 iPad。
-
-完整更新记录见 [CHANGELOG.md](../../CHANGELOG.md)。
-
----
-
-## 开发者
-
-**构建：** macOS，Xcode，JDK 17，[XcodeGen](https://github.com/yonaskolb/XcodeGen)。
+构建需要 macOS、Xcode、JDK 17 与 [XcodeGen](https://github.com/yonaskolb/XcodeGen)：
 
 ```bash
-./gradlew :core:compileKotlinIosArm64 :ui:compileKotlinIosArm64# 检查共享代码能否为 iOS 编译
-cd iosApp && xcodegen generate                                    # 根据 project.yml 生成 Xcode 项目
-open SoundCloud.xcodeproj                                         # Kotlin 框架会自动构建
+./gradlew :core:compileKotlinIosArm64 :ui:compileKotlinIosArm64
+cd iosApp && xcodegen generate
+open SoundCloud.xcodeproj
 ```
 
-**源码：**
+推送 `vX.Y.Z` 标签会构建未签名的 `.ipa` 与 `.tipa`。带连字符的标签（`vx.y.z-beta.n`）为预发布版本（Pre-release），不触发应用内更新提示。如果你想测试新功能可以尝试，但请注意它属于非稳定版（non-stable）。
 
-| 目录 | 内容 |
-| --- | --- |
-| `core/src/commonMain` | 共享逻辑：API、播放器、下载、播放列表 |
-| `core/src/iosMain` | iOS：AVFoundation 播放器、网络、下载、存储 |
-| `ui/src/commonMain` | Glass 界面 |
-| `ui/src/iosMain` | iOS：设置、二维码扫描、入口 |
-| `iosApp` | Xcode 项目（XcodeGen） |
+网络与缓存逻辑基于桌面、Android 与 iOS 共用的 Rust 核心 [SoundCloud Core](https://github.com/zxcloli666/SoundCloud-Core)。
 
-**发布：** 打上 `vX.Y.Z` 标签（须与 `app/build.gradle.kts` 中的 `versionName` 一致）后，会构建未签名的 `.ipa` 和 `.tipa` 并发布到 Release。如需不发布的测试构建，可在 Actions 中手动运行 `iOS` 工作流，或推送提交信息带 `[ipa]` 的提交。
-
-**后端：**
-
-| 域名 | 用途 |
-|---|---|
-| `api.scnative.space`, `api-star.scnative.space` | API |
-| `stream.scnative.space`, `stream-star.scnative.space` | 音频 |
-| `storage.scnative.space`, `storage-star.scnative.space`, `s3.scnative.space` | 曲目存储 |
-| `images.scnative.space` | 封面 |
-| `pay.scnative.space` | STAR 支付 |
-| `health.scnative.space` | 连接检测 |
-| `call-*.scnative.space` | "用户网络" |
-| `*.relay.scnative.space` | 备用线路 |
-| `soundcloud.com`, `api-v2.soundcloud.com`, `*.sndcdn.com` | 直接从 SoundCloud 下载曲目 |
-
-二维码登录协议：桌面版仓库中的 [qr-link-protocol.md](https://github.com/zxcloli666/SoundCloud-Desktop/blob/main/docs/qr-link-protocol.md)。
+各版本更新记录见 [CHANGELOG.md](../CHANGELOG.en.md)。
 
 ---
 
-
-## 统计
+## 下载统计
 
 <p align="center">
 <img src="https://zxcloli666.github.io/download-history/okeydw_SoundCloud-iOS.svg" alt="下载历史" />
@@ -201,18 +186,16 @@ open SoundCloud.xcodeproj                                         # Kotlin 框�
 
 ## 许可证
 
-MIT。详见 [LICENSE](../../LICENSE) 文件。
+MIT，详见 [LICENSE](../../LICENSE)。
 
-_SoundCloud 是 SoundCloud Ltd. 的商标。本应用与 SoundCloud 无关。_
-
----
+_SoundCloud 为 SoundCloud Ltd. 的商标。本应用与 SoundCloud 无隶属关系。_
 
 <p align="center">
-<a href="https://github.com/okeydw/SoundCloud-iOS/releases/latest">
-<img src="https://img.shields.io/badge/下载_SoundCloud_iOS-0048FF?style=for-the-badge&logo=apple&logoColor=white" alt="下载 SoundCloud iOS"/>
+<a href="https://github.com/okeydw/SoundCloud-IOS/releases/latest">
+<img src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD_SoundCloud_iOS-FF5500?style=for-the-badge&logo=apple&logoColor=white" alt="下载 SoundCloud iOS"/>
 </a>
 </p>
 
 <p align="center">
-<code>soundcloud ios</code> · <code>soundcloud iphone</code> · <code>soundcloud ipa</code> · <code>soundcloud ipad</code> · <code>soundcloud trollstore</code> · <code>soundcloud 客户端</code> · <code>soundcloud 无广告</code> · <code>soundcloud 被封锁</code> · <code>soundcloud alternative client</code> · <code>soundcloud no ads</code>
+<code>soundcloud ios</code> · <code>soundcloud iphone</code> · <code>soundcloud ipa</code> · <code>soundcloud ipad</code> · <code>soundcloud trollstore</code> · <code>soundcloud для айфона</code> · <code>soundcloud без рекламы</code> · <code>soundcloud россия</code> · <code>soundcloud не работает</code> · <code>soundcloud заблокирован</code> · <code>soundcloud без капчи</code> · <code>soundcloud alternative client</code> · <code>soundcloud no ads</code>
 </p>

@@ -8,13 +8,93 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.*
 import androidx.compose.ui.unit.dp
+import kotlin.math.abs
+
+private const val SOFT_LEAD = 0.6f
+private const val SOFT_TAIL = 1.4f
+private const val FRAME_STEP_MS = 33L
 
 @Composable
-internal fun lyricText(line: LyricLine, next: Long?, active: Boolean, offset: Int, color: Color): AnnotatedString {
+internal fun rememberLyricPositionState(controller: QueuePlayer): State<Long> {
+    val playing = NowPlaying.isPlaying
+    val urn = NowPlaying.urn
+    val rate = Prefs.playbackRate
+    val mode = Prefs.lyricsHighlight
+    val smooth = Prefs.effectiveAmbientLoops()
+    val pos = remember(urn) { mutableLongStateOf(controller.positionMs.coerceAtLeast(0L)) }
+    LaunchedEffect(playing, urn, rate, mode, smooth, controller) {
+        if (!playing || mode != "letter" || !smooth) {
+            pos.longValue = controller.positionMs.coerceAtLeast(0L)
+            return@LaunchedEffect
+        }
+        var anchorPos = controller.positionMs.coerceAtLeast(0L)
+        var anchorNanos = monoNanos()
+        var ticks = 0
+        while (true) {
+            kotlinx.coroutines.delay(FRAME_STEP_MS)
+            val now = monoNanos()
+            val projected = anchorPos + (((now - anchorNanos) / 1_000_000.0) * rate).toLong()
+            if ((++ticks and 7) == 0) {
+                val actual = controller.positionMs.coerceAtLeast(0L)
+                if (abs(actual - projected) > 180L || actual < anchorPos) {
+                    anchorPos = actual
+                    anchorNanos = now
+                    pos.longValue = actual
+                } else {
+                    pos.longValue = projected.coerceAtLeast(0L)
+                }
+            } else {
+                pos.longValue = projected.coerceAtLeast(0L)
+            }
+        }
+    }
+    val fallback = remember { derivedStateOf { NowPlaying.position } }
+    return if (mode == "letter" && smooth) pos else fallback
+}
+
+@Composable
+internal fun rememberLyricPositionMs(controller: QueuePlayer): Long = rememberLyricPositionState(controller).value
+
+@Composable
+internal fun lyricText(
+    line: LyricLine,
+    next: Long?,
+    active: Boolean,
+    offset: Int,
+    color: Color,
+    positionMs: Long = NowPlaying.position,
+): AnnotatedString {
     val raw = line.text.ifBlank { "♪" }
-    if (!active || !Prefs.lyricsWords || line.text.isBlank()) return AnnotatedString(raw)
+    val mode = Prefs.lyricsHighlight
+    if (!active || mode == "line" || line.text.isBlank()) return AnnotatedString(raw)
+    if (mode == "letter") {
+        val progress = line.highlightProgress(positionMs - offset, next ?: NowPlaying.duration)
+        val total = remember(raw) { raw.count { !it.isWhitespace() } }.coerceAtLeast(1)
+        val head = progress * total
+        return buildAnnotatedString {
+            append(raw)
+            var animated = 0
+            var firstUnlit = -1
+            for (i in raw.indices) {
+                if (raw[i].isWhitespace()) continue
+                val local = ((head - animated + SOFT_LEAD) / SOFT_TAIL).coerceIn(0f, 1f)
+                val eased = local * local * (3f - 2f * local)
+                if (eased <= 0.001f) {
+                    firstUnlit = i
+                    break
+                }
+                if (eased < 0.999f) {
+                    addStyle(SpanStyle(color = color.copy(alpha = 0.34f + 0.66f * eased)), i, i + 1)
+                }
+                animated++
+            }
+            if (firstUnlit >= 0) {
+                addStyle(SpanStyle(color = color.copy(alpha = 0.34f)), firstUnlit, raw.length)
+            }
+        }
+    }
     val starts = remember(line.text) { lyricWordStarts(line.text) }
-    val end = line.highlightEnd(NowPlaying.position - offset, next ?: NowPlaying.duration, starts)
+    val end = line.highlightEnd(positionMs - offset, next ?: NowPlaying.duration, starts)
     return buildAnnotatedString {
         append(raw)
         if (end < length) addStyle(SpanStyle(color = color.copy(alpha = .48f)), end, length)

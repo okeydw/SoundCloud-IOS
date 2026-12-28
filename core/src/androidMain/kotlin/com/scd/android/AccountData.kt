@@ -23,6 +23,8 @@ object AccountData {
         LikedArtists.reset()
         BlockedArtists.reset()
         Auras.reset()
+        NickStyles.reset()
+        UserTags.reset()
         Support.reset()
         DiscordInfo.reset()
         LocalRadio.reset()

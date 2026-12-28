@@ -110,7 +110,7 @@ class PlayerBrain(
             while (true) {
                 val urn = player.currentMediaItem?.mediaId
                 if (urn != null && urn == curUrn) curPos = player.currentPosition
-                delay(500)
+                delay(if (Prefs.skipEdgeSilence) 500L else 2_000L)
             }
         }
     }
@@ -324,7 +324,7 @@ class PlayerBrain(
                     minOf(fadeIn, fadeOut)
                 }
                 player.volume = vol
-                delay(if (player.isPlaying) 60 else 500)
+                delay(if (player.isPlaying) 60L else 500L)
             }
         }
     }

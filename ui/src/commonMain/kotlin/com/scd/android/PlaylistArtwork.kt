@@ -27,17 +27,19 @@ import coil3.compose.AsyncImage
 @Composable
 fun PlaylistArtwork(playlist: Playlist, size: Dp, corner: Dp = 6.dp, stacked: Boolean = true) {
     val custom = if (playlist.canEditCover()) PlaylistCovers.get(playlist.urn) else null
-    val front = custom ?: Api.artworkUrl(playlist.artwork_url?.takeIf { it.isNotBlank() }, "t500x500")
-    val tracks = PlaylistArt.coverKey(playlist.urn)
     val offline = Prefs.offline
-    var rejected by remember(playlist, tracks, front, offline) { mutableStateOf(emptySet<Any>()) }
-    val cover = front?.takeUnless { it in rejected }
-    val count = (if (stacked) 3 else 1) - (if (cover != null) 1 else 0)
-    var candidates by remember(playlist, tracks) { mutableStateOf(PlaylistArt.cached(playlist.urn).orEmpty()) }
-    LaunchedEffect(playlist, tracks, count, cover, rejected, offline) {
-        candidates = if (count == 0) emptyList() else PlaylistArt.resolve(playlist, count, rejected + listOfNotNull(cover))
+    var rejected by remember(playlist, custom, offline) { mutableStateOf(emptySet<Any>()) }
+    val directArt = remember(playlist.artwork_url, size, offline) {
+        if (offline) null
+        else playlist.artwork_url?.trim()?.takeIf { it.startsWith("https://") }
+            ?.let { Api.artworkUrl(it, if (size <= 72.dp) "t250x250" else "t500x500") }
     }
-    val models = listOfNotNull(cover) + candidates.filter { it != cover && it !in rejected }
+    val cached = PlaylistArt.cached(playlist.urn)
+    val fallback = if (custom == null && cached.isEmpty()) listOfNotNull(directArt) else emptyList()
+    val models = (listOfNotNull(custom) + cached + fallback).filterNot { it in rejected }
+    LaunchedEffect(playlist, rejected, offline) {
+        PlaylistArt.request(playlist, rejected)
+    }
     val reject: (Any) -> Unit = { rejected = rejected + it }
 
     val back = if (stacked) models.drop(1).take(2) else emptyList()

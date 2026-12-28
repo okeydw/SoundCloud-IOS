@@ -800,6 +800,7 @@
     <string name="remove_album">저장한 앨범 삭제</string>
     <string name="sleep_custom_minutes">분 (1–1440)</string>
     <string name="sleep_custom_start">시작</string>
+    <string name="ios_car_shortcut">iOS 17 이상에서는 단축어에서 기기에 대한 Bluetooth 자동화를 만들고 즉시 실행을 선택한 후 SoundCloud Auto 동작을 추가하세요.</string>
     <string name="ios_car_automation">앱이 닫혀 있을 때 시작하려면 단축어에서 기기의 Bluetooth 자동화를 만드세요. ‘즉시 실행’을 선택하고 ‘앱 열기’ 동작에서 SoundCloud를 지정하세요.</string>
     <string name="video_artwork">표지 대신 동영상</string>
     <string name="image_eyedropper">이미지에서 색상 선택</string>
@@ -849,4 +850,23 @@
     <string name="quality_uq_label">최고 음질 · UQ</string>
     <string name="playlist_pinned">고정됨</string>
     <string name="presence_summary">Discord 상태에 현재 곡 표시</string>
+    <string name="recap_title">%1$d년 결산</string>
+    <string name="recap_intro">음악으로 돌아보는 한 해</string>
+    <string name="recap_minutes">음악 감상 시간(분)</string>
+    <string name="recap_days">연속 청취 · %1$d일</string>
+    <string name="recap_artist">가장 많이 들은 아티스트</string>
+    <string name="recap_night">올빼미형</string>
+    <string name="recap_morning">아침형</string>
+    <string name="recap_day">낮 시간 청취자</string>
+    <string name="recap_evening">저녁 시간 청취자</string>
+    <string name="recap_share">전체 재생의 %1$d%%</string>
+    <string name="recap_peak">가장 많이 들은 요일 · %1$s    시간 · %2$d시</string>
+    <string name="recap_outro">%1$d년에 만나요</string>
+    <string name="recap_again">처음부터</string>
+    <string name="recap_empty">결산에 필요한 재생 기록이 아직 부족해요</string>
+    <string name="recap_next">다음</string>
+    <string name="recap_gift">Star 선물하기</string>
+    <string name="recap_get_star">Star 받기</string>
+    <string name="keep_player_awake">화면 켜짐 유지</string>
+    <string name="keep_player_awake_hint">전체 플레이어가 열려 있는 동안</string>
 </resources>

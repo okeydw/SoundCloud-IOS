@@ -7,6 +7,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -30,9 +35,17 @@ actual object Downloads {
     private val qualityStore by lazy { IosKvStore("download_quality") }
     private var job: Job? = null
     private var upgradeJob: Job? = null
-    private val pending = ArrayDeque<Pair<Track, String?>>()
+    private val pending = OfflineDownloadQueue()
+    private val wake = Channel<Unit>(Channel.CONFLATED)
+    private var current: PendingDownload? = null
+    private var currentRequest: Job? = null
     private val validated = HashMap<String, Long>()
     private val revisions = HashMap<String, Int>()
+    private val artPathCache = HashMap<String, String>()
+
+    internal fun invalidateArtCache(urn: String) {
+        locked(lock) { artPathCache.remove(urn) }
+    }
 
     private val dir: String get() = Dirs.sub("downloads")
     private val indexPath: String get() = "$dir/index.json"
@@ -41,17 +54,26 @@ actual object Downloads {
         val list = runCatching {
             Fs.readAtomic(indexPath)?.decodeToString()?.let { json.decodeFromString(ListSerializer(Track.serializer()), it) }
         }.getOrNull().orEmpty()
+        val audioFiles = if (list.isEmpty()) emptySet() else Fs.list(dir)
+            .map { it.substringAfterLast('/') }
+            .filter { it.substringAfterLast('.', "") in exts }
+            .mapTo(HashSet()) { it.substringBeforeLast('.') }
         locked(lock) {
             index.clear()
-            list.forEach { if (Fs.exists(audioPath(it.urn))) index[it.urn] = it }
+            artPathCache.clear()
+            list.forEach { if (base(it.urn) in audioFiles) index[it.urn] = it }
         }
         downloaded = locked(lock) { index.keys.toSet() }
     }
 
-    private fun base(urn: String) = urn.replace(Regex("[^A-Za-z0-9_-]"), "_")
+    private val unsafeFilename = Regex("[^A-Za-z0-9_-]")
+    private fun base(urn: String) = urn.replace(unsafeFilename, "_")
     private val exts = listOf("mp3", "m4a", "ogg", "flac", "wav", "audio")
-    private fun audioPath(urn: String): String =
-        exts.map { "$dir/${base(urn)}.$it" }.firstOrNull { Fs.exists(it) } ?: "$dir/${base(urn)}.audio"
+    private fun audioPath(urn: String): String {
+        val prefix = "$dir/${base(urn)}"
+        val extension = exts.firstOrNull { Fs.exists("$prefix.$it") } ?: "audio"
+        return "$prefix.$extension"
+    }
     private fun artFile(urn: String) = "$dir/${base(urn)}.jpg"
 
     private fun save() {
@@ -83,9 +105,10 @@ actual object Downloads {
         locked(pending) {
             val fresh = tracks.distinctBy { it.urn }.filter { !isDownloaded(it.urn) && it.urn !in queued }
             if (fresh.isNotEmpty()) {
-                fresh.forEach { pending.addLast(it to listKey) }
+                fresh.forEach { pending.add(it, listKey) }
                 queued = queued + fresh.map { it.urn }
                 listKey?.let { activeLists = activeLists + it }
+                wake.trySend(Unit)
                 if (job == null) job = AppScope.scope.launch { drain() }
             }
         }
@@ -93,40 +116,90 @@ actual object Downloads {
 
     private suspend fun drain() {
         while (true) {
-            val next = locked(pending) { pending.removeFirstOrNull().also { if (it == null) job = null } } ?: return
-            val (track, key) = next
-            try {
-                mutex.withLock {
-                    inProgress = inProgress + track.urn
-                    val automatic = key == IosLikesAutoCache.KEY
-                    if (automatic && (!Prefs.autoCacheLikes || Prefs.offline || PlatformHooks.meteredBlocked())) return@withLock
-                    val ok = try { fetch(track) }
-                    catch (_: CancellationException) {
-                        currentCoroutineContext().ensureActive()
-                        false
-                    } catch (_: Exception) { false }
-                    if (automatic) {
-                        if (ok) DownloadFailures.clear(track.urn) else DownloadFailures.record(track.urn)
+            var waitMs = 0L
+            val next = locked(pending) {
+                val now = monoNanos() / 1_000_000L
+                pending.poll(now).also { item ->
+                    if (item != null) current = item
+                    else {
+                        waitMs = pending.waitMillis(now) ?: 0L
+                        if (waitMs == 0L) job = null
                     }
-                    if (ok) {
-                        locked(lock) { index[track.urn] = track }
-                        downloaded = downloaded + track.urn
-                        save()
-                        if (YouTubeImport.isYouTube(track.urn)) YoutubeCaptions.afterDownload(track.urn.removePrefix(YouTubeImport.PREFIX))
-                        TrackVisuals.afterAudio(track)
-                        WaveCache.prefetch(track.urn, track.waveform_url)
-                        Logs.add("download", "${track.title.take(30)} ✓")
-                    } else {
-                        Logs.add("download", "${track.title.take(30)} failed")
-                    }
-                }
-            } finally {
-                inProgress = inProgress - track.urn
-                locked(pending) {
-                    queued = queued - track.urn
-                    if (key != null && pending.none { it.second == key }) activeLists = activeLists - key
                 }
             }
+            if (next == null) {
+                if (waitMs == 0L) return
+                withTimeoutOrNull(waitMs) { wake.receive() }
+                continue
+            }
+            val track = next.track
+            val automatic = next.key == IosLikesAutoCache.KEY
+            var retry = false
+            try {
+                if (automatic && (!Prefs.autoCacheLikes || Prefs.offline || PlatformHooks.meteredBlocked())) continue
+                locked(pending) { inProgress = inProgress + track.urn }
+                val revision = videoRevision(track.urn)
+                val audio = try { downloadAudio(next) }
+                catch (e: CancellationException) { currentCoroutineContext().ensureActive(); null }
+                catch (_: Exception) { null }
+                if (audio == null) {
+                    retry = next.retryAt == 0L
+                    if (!retry && automatic && !locked(pending) { next.cancelled }) DownloadFailures.record(track.urn)
+                    Logs.add("download", "${track.title.take(30)}: " + if (retry) "deferred" else "failed after retry")
+                    continue
+                }
+                val saved = mutex.withLock {
+                    if (locked(pending) { next.cancelled } || revision != videoRevision(track.urn)) return@withLock false
+                    storeAudio(track.urn, audio)
+                    locked(lock) {
+                        index[track.urn] = track
+                        validated[track.urn] = maxOf(track.duration, track.full_duration ?: 0L, DurationCache.get(track.urn))
+                    }
+                    downloaded = downloaded + track.urn
+                    save()
+                    true
+                }
+                if (saved) {
+                    if (automatic) DownloadFailures.clear(track.urn)
+                    if (YouTubeImport.isYouTube(track.urn)) YoutubeCaptions.afterDownload(track.urn.removePrefix(YouTubeImport.PREFIX))
+                    TrackVisuals.afterAudio(track)
+                    WaveCache.prefetch(track.urn, track.waveform_url)
+                    Logs.add("download", "${track.title.take(30)} ✓")
+                    withTimeoutOrNull(8_000L) { saveArtwork(track) }
+                }
+            } catch (e: CancellationException) {
+                currentCoroutineContext().ensureActive()
+            } catch (e: Exception) {
+                Logs.add("download", "${track.title.take(30)}: ${e::class.simpleName}")
+            } finally {
+                locked(pending) {
+                    inProgress = inProgress - track.urn
+                    current = null
+                    val deferred = retry && pending.defer(next, monoNanos() / 1_000_000L)
+                    if (!deferred) {
+                        queued = queued - track.urn
+                        val key = next.key
+                        if (key != null && !pending.hasList(key)) activeLists = activeLists - key
+                    }
+                }
+            }
+        }
+    }
+
+    private suspend fun downloadAudio(item: PendingDownload): QualityAudio? = coroutineScope {
+        val request = async(start = CoroutineStart.LAZY) {
+            PlaybackPriority.yieldToPlayer()
+            AudioTransfer().run { fetchAudio(item.track) }
+        }
+        val cancelled = locked(pending) {
+            currentRequest = request
+            item.cancelled
+        }
+        if (cancelled) request.cancel()
+        try {
+            request.await()
+        } finally {
+            locked(pending) { currentRequest = null }
         }
     }
 
@@ -136,20 +209,17 @@ actual object Downloads {
         Prefs.videoArtwork && isDownloaded(urn) == pinned && videoRevision(urn) == revision && commit()
     }
 
-    private suspend fun fetch(track: Track): Boolean = withContext(IoDispatcher) {
+    private suspend fun fetchAudio(track: Track): QualityAudio? = withContext(IoDispatcher) {
         val wanted = QualityLadder.downloadWanted()
         val cached = StreamFiles.cached(track.urn)?.let { Fs.readAtomic(it) }
             ?.let { StreamFiles.prepare(track, it) }?.let { QualityAudio(it, ServedQuality.of(track.urn) ?: Quality.SQ) }
-        val audio = if (cached != null && cached.tier.rank >= wanted.rank) cached else {
+        if (cached != null && cached.tier.rank >= wanted.rank) cached else {
             val fresh = StreamFiles.audio(track, wanted)
             listOfNotNull(cached, fresh).maxByOrNull { it.tier.rank }
-        } ?: return@withContext false
-        storeAudio(track.urn, audio)
-        saveArtwork(track)
-        true
+        }
     }
 
-    internal suspend fun storeVisualArtwork(track: Track, pinned: Boolean): Boolean {
+    internal actual suspend fun storeVisualArtwork(track: Track, pinned: Boolean): Boolean {
         if (pinned) return saveTrackCover(track)
         if (artPath(track.urn) != null) return true
         val dir = StreamFiles.visualDirectory(track.urn)
@@ -173,22 +243,38 @@ actual object Downloads {
         } else null
         val cached = StreamFiles.visualDirectory(track.urn) + "/cover.jpg"
         if (target != cached && Fs.exists(cached) && !Fs.exists(target) &&
-            platform.Foundation.NSFileManager.defaultManager.copyItemAtPath(cached, target, null)) return true
-        val candidates = VideoCovers.thumbnails(track.copy(artwork_url = source)).flatMap { url ->
-            if (!ImageRoute.proxied(url)) return@flatMap listOf(url to emptyList<Pair<String, String>>())
+            platform.Foundation.NSFileManager.defaultManager.copyItemAtPath(cached, target, null)) {
+            PlaylistArt.trackSaved(track.urn)
+            return true
+        }
+        val size = if (track.urn.startsWith("playlist-art:")) "t250x250" else "t500x500"
+        val candidates = VideoCovers.thumbnails(track.copy(artwork_url = source), size).flatMap { url ->
+            if (!ImageRoute.proxied(url)) return@flatMap listOf(Triple(url, emptyList<Pair<String, String>>(), true))
             val (name, value) = Api.imageProxyTarget(url)
             ImageRoute.candidates(url, formEncode(value)).map { candidate ->
-                candidate to if (candidate == url) emptyList() else listOf(name to value)
+                val direct = candidate == url
+                Triple(candidate, if (direct) emptyList() else listOf(name to value), direct)
             }
         }
-        for ((candidate, headers) in candidates) {
-            val response = try { Http.execute(HttpRequest(candidate, headers = headers)) }
+        for ((candidate, headers, direct) in candidates) {
+            val response = try { Http.execute(HttpRequest(candidate, headers = headers, profile = HttpProfile.IMAGE)) }
                 catch (e: CancellationException) { throw e }
-                catch (_: Exception) { continue }
-            if (!response.isSuccessful || response.body.isEmpty() || platform.UIKit.UIImage.imageWithData(response.body.toNSData()) == null) continue
+                catch (e: Exception) {
+                    if (!direct) ImageRoute.failed(candidate, e::class.simpleName ?: "error")
+                    continue
+                }
+            if (!response.isSuccessful || response.body.isEmpty() || platform.UIKit.UIImage.imageWithData(response.body.toNSData()) == null) {
+                if (!direct && response.code != 404) ImageRoute.failed(candidate, "HTTP ${response.code}")
+                continue
+            }
+            if (!direct) ImageRoute.ok(candidate)
             if (!explicitSave && !Fs.exists(audioPath(track.urn))) return false
-            return try { Fs.writeAtomic(target, response.body); true }
-                catch (_: kotlinx.io.IOException) { false }
+            return try {
+                Fs.writeAtomic(target, response.body)
+                invalidateArtCache(track.urn)
+                if (target != cached) PlaylistArt.trackSaved(track.urn)
+                true
+            } catch (_: kotlinx.io.IOException) { false }
         }
         return false
     }
@@ -203,12 +289,16 @@ actual object Downloads {
 
     actual fun cancelList(context: PlatformContext, key: String) {
         if (key == UPGRADE_KEY) upgradeJob?.cancel()
-        locked(pending) {
-            val gone = pending.filter { it.second == key }.map { it.first.urn }.toSet()
-            pending.removeAll { it.second == key }
+        val request = locked(pending) {
+            val active = current?.takeIf { it.key == key }
+            active?.cancelled = true
+            val gone = pending.cancel(key)
+            wake.trySend(Unit)
             queued = queued - gone
             activeLists = activeLists - key
+            if (active != null) currentRequest else null
         }
+        request?.cancel()
     }
 
     actual suspend fun remove(urn: String) = removeAll(listOf(urn))
@@ -219,7 +309,10 @@ actual object Downloads {
                 exts.forEach { e -> Fs.delete("$dir/${base(u)}.$e") }
                 OfflineCoverVideos.remove(u)
                 YouTubePictures.remove(u)
-                if (!Likes.isLiked(u)) Fs.delete(artFile(u))
+                if (!Likes.isLiked(u)) {
+                    Fs.delete(artFile(u))
+                    invalidateArtCache(u)
+                }
                 qualityStore.edit().remove(u).apply()
                 locked(lock) { index.remove(u); validated.remove(u); revisions[u] = (revisions[u] ?: 0) + 1 }
             }
@@ -228,7 +321,15 @@ actual object Downloads {
         downloaded = downloaded - urns.toSet()
     }
 
-    actual fun artPath(urn: String): String? = artFile(urn).takeIf { Fs.exists(it) } ?: (StreamFiles.visualDirectory(urn) + "/cover.jpg").takeIf { Fs.exists(it) }
+    actual fun artPath(urn: String): String? {
+        locked(lock) { artPathCache[urn] }?.let { return it.ifEmpty { null } }
+        val found = artFile(urn).takeIf { Fs.exists(it) } ?: (StreamFiles.visualDirectory(urn) + "/cover.jpg").takeIf { Fs.exists(it) }
+        locked(lock) {
+            if (artPathCache.size > 6000) artPathCache.clear()
+            artPathCache[urn] = found ?: ""
+        }
+        return found
+    }
 
     actual fun localPath(urn: String): String? = if (isDownloaded(urn)) audioPath(urn).takeIf { Fs.exists(it) } else null
 
@@ -313,43 +414,42 @@ actual object Downloads {
         }
         onResult(targets.size)
         if (targets.isEmpty()) return
-        activeLists = activeLists + UPGRADE_KEY
+        locked(pending) { activeLists = activeLists + UPGRADE_KEY }
         upgradeJob = AppScope.scope.launch {
             try {
-                for (track in targets) {
+                for (track in targets.sortedBy { it.urn == NowPlaying.urn }) {
                     currentCoroutineContext().ensureActive()
                     if (Prefs.offline) break
-                    mutex.withLock {
-                        if (!isDownloaded(track.urn)) return@withLock
-                        inProgress = inProgress + track.urn
-                        try {
-                            withContext(IoDispatcher) {
-                                val known = cachedQuality(track.urn) ?: return@withContext
-                                val current = Quality.fromLabel(known)
-                                if (current.rank >= wanted.rank) return@withContext
-                                val audio = TrackTurns.withTurn(TrackTurns.Priority.BULK) {
-                                    StreamFiles.fetchFor(track, above = current, wanted = wanted)
-                                } ?: return@withContext
-                                currentCoroutineContext().ensureActive()
-                                if (audio.tier.rank > current.rank) {
-                                    storeAudio(track.urn, audio)
-                                    if (YouTubeImport.isYouTube(track.urn)) YoutubeCaptions.afterDownload(track.urn.removePrefix(YouTubeImport.PREFIX))
-                                    TrackVisuals.afterAudio(track)
-                        WaveCache.prefetch(track.urn, track.waveform_url)
-                                    Logs.add("download", "${track.title.take(30)}: ${current.badge} → ${audio.tier.badge}")
-                                }
-                            }
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            Logs.add("download", "upgrade ${track.urn}: ${e::class.simpleName}")
-                        } finally {
-                            inProgress = inProgress - track.urn
+                    if (track.urn == NowPlaying.urn) continue
+                    val known = cachedQuality(track.urn) ?: continue
+                    val current = Quality.fromLabel(known)
+                    if (current.rank >= wanted.rank) continue
+                    val revision = videoRevision(track.urn)
+                    locked(pending) { inProgress = inProgress + track.urn }
+                    try {
+                        PlaybackPriority.yieldToPlayer()
+                        val audio = TrackTurns.withTurn(TrackTurns.Priority.BULK) {
+                            AudioTransfer().run { StreamFiles.fetchFor(track, above = current, wanted = wanted) }
+                        } ?: continue
+                        mutex.withLock {
+                            currentCoroutineContext().ensureActive()
+                            if (track.urn == NowPlaying.urn || !isDownloaded(track.urn) || revision != videoRevision(track.urn) || audio.tier.rank <= current.rank) return@withLock
+                            storeAudio(track.urn, audio)
+                            if (YouTubeImport.isYouTube(track.urn)) YoutubeCaptions.afterDownload(track.urn.removePrefix(YouTubeImport.PREFIX))
+                            TrackVisuals.afterAudio(track)
+                            WaveCache.prefetch(track.urn, track.waveform_url)
+                            Logs.add("download", "${track.title.take(30)}: ${current.badge} → ${audio.tier.badge}")
                         }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Logs.add("download", "upgrade ${track.urn}: ${e::class.simpleName}")
+                    } finally {
+                        locked(pending) { inProgress = inProgress - track.urn }
                     }
                 }
             } finally {
-                activeLists = activeLists - UPGRADE_KEY
+                locked(pending) { activeLists = activeLists - UPGRADE_KEY }
             }
         }
     }
@@ -371,25 +471,5 @@ actual object Downloads {
             }
             restored to missing.size
         }
-    }
-}
-
-object StreamPicker {
-    private suspend fun ok(url: String): Boolean = runCatching {
-        val (u, h) = Api.authorizedHeaders(url)
-        val res = Http.execute(HttpRequest(u, headers = h + ("Range" to "bytes=0-1"), profile = HttpProfile.PROBE, forceNetwork = true))
-        res.code in 200..299 && res.header("content-type")?.let { !it.contains("json") && !it.contains("html") } != false
-    }.getOrDefault(false)
-
-    fun candidates(track: Track): List<String> = buildList {
-        val tail = "/stream/${formEncode(track.urn)}"
-        if (Prefs.star && Prefs.hqStreaming) Endpoints.serviceHosts("stream-star").forEach { add("$it$tail?hq=true") }
-        if (Prefs.star && track.goPlus) Endpoints.serviceHosts("stream-star").forEach { add("$it$tail") }
-        Endpoints.serviceHosts("stream").forEach { add("$it$tail") }
-    }.distinct()
-
-    suspend fun pick(track: Track): String? {
-        for (c in candidates(track)) if (ok(c)) return c
-        return withContext(IoDispatcher) { runCatching { ScAnon.sourceUrl(track.urn)?.takeIf { !HlsSource.isHls(it) } }.getOrNull() }
     }
 }

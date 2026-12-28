@@ -10,7 +10,8 @@ class OfflineLibraryTest {
         val engine = if (Http.ready) Http.engine else null
         Prefs.init(MemorySettings())
         Api.storeSession("paged-likes")
-        Likes.init(MemorySettings())
+        val settings = MemorySettings()
+        Likes.init(settings)
         val pages = mutableListOf<Int>()
         try {
             Http.engine = object : HttpEngine {
@@ -18,15 +19,21 @@ class OfflineLibraryTest {
                     val page = req.url.substringAfter("page=").toInt()
                     pages += page
                     val rows = (page * 50 until minOf(page * 50 + 50, 159)).joinToString { """{"urn":"track:$it"}""" }
-                    val body = """{"collection":[$rows],"has_more":${page < 3}}"""
+                    val body = if (pages.size == 1) {
+                        """{"collection":[{"urn":"track:0"}],"has_more":false,"sync":{"status":"refreshing","retryAfterSeconds":1}}"""
+                    } else {
+                        """{"collection":[$rows],"has_more":${page < 3}}"""
+                    }
                     return HttpResponse(200, emptyMap(), body.encodeToByteArray(), req.url)
                 }
                 override fun <T> stream(req: HttpRequest, block: (HttpStream) -> T): T = error("Unexpected stream")
             }
             assertEquals(159, Library.likedPage(0, true, false).first.size)
             assertEquals(159, Likes.urns.size)
+            Library.reset()
+            Likes.init(settings)
             assertEquals(159, Library.likedPage(0, false, true).first.size)
-            assertEquals(listOf(0, 1, 2, 3), pages)
+            assertEquals(listOf(0, 0, 1, 2, 3), pages)
         } finally {
             Api.storeSession(previous)
             Library.reset()

@@ -15,6 +15,7 @@ object ExternalAccounts {
     const val SPOTIFY = "sp"
     const val YOUTUBE = "yt"
     const val YANDEX = "ym"
+    const val VK = "vk"
 
     private var sp: KvStore? = null
     private val json = Json { ignoreUnknownKeys = true }
@@ -24,6 +25,8 @@ object ExternalAccounts {
     var youtube by mutableStateOf<ExtAccount?>(null)
         private set
     var yandex by mutableStateOf<ExtAccount?>(null)
+        private set
+    var vk by mutableStateOf<ExtAccount?>(null)
         private set
     var spotifyRejectedClient by mutableStateOf("")
         private set
@@ -38,6 +41,7 @@ object ExternalAccounts {
         spotify = load(SPOTIFY)
         youtube = load(YOUTUBE)
         yandex = load(YANDEX)
+        vk = load(VK)
         spotifyRejectedClient = prefs.getString("sp_rejected", "") ?: ""
     }
 
@@ -51,6 +55,7 @@ object ExternalAccounts {
             SPOTIFY -> spotify = account
             YOUTUBE -> youtube = account
             YANDEX -> yandex = account
+            VK -> vk = account
         }
         sp?.edit()
             ?.putString("${key}_name", account?.name)
@@ -115,6 +120,31 @@ object ExternalAccounts {
         val uid = account.str("uid") ?: return false
         val name = account.str("displayName") ?: account.str("login") ?: account.str("fullName") ?: uid
         store(YANDEX, ExtAccount(name))
+        return true
+    }
+
+    suspend fun checkVk(token: String): Boolean? {
+        if (token.isBlank()) return false
+        val res = runCatching {
+            get(
+                "${VkSource.API}/users.get?fields=photo_100&v=${VkSource.API_VERSION}",
+                "Bearer ${token.trim()}",
+                listOf("User-Agent" to VkSource.USER_AGENT),
+            )
+        }.getOrElse {
+            Logs.add("import", "vk profile: ${it.message?.take(60)}")
+            return null
+        } ?: return false
+        val err = res["error"] as? JsonObject
+        if (err != null) {
+            val code = (err["error_code"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull()
+            return if (code in setOf(5, 15, 25, 27, 28, 1117)) false else null
+        }
+        val user = (res["response"] as? JsonArray)?.firstOrNull() as? JsonObject ?: return false
+        val name = listOfNotNull(user.str("first_name"), user.str("last_name"))
+            .joinToString(" ")
+            .ifBlank { user.str("id") ?: return false }
+        store(VK, ExtAccount(name, user.str("photo_100")))
         return true
     }
 }

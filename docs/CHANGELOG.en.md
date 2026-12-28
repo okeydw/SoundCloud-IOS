@@ -1,3 +1,56 @@
+## [0.5.1] **Year in review, Shazam and a new design**
+[Русский](../CHANGELOG.md)
+
+![SoundCloud iOS 0.5.1](https://raw.githubusercontent.com/okeydw/SoundCloud-IOS/83f0774535be46799aa62bd748d0e99d0145ec7e/0.5.1/00-banner-en.webp)
+
+### Added
+
+- Shazam - search for music by sound right from the app
+
+- Top charts for 24h, 7d or 30d
+
+- You can now buy Star on mobile, with all Star features (and even more than in official SC)
+
+- Tag shop
+
+- Profile customization
+
+- Artist list on tap in the player
+
+- Battery saver mode
+
+- Fine-grained effects settings
+
+- Winter app icons
+
+- Genre highlight when selecting a track in a list
+
+- Equalizer effects (native without sc-audio - won't sound 1:1 like Desktop, but runs much lighter)
+
+- Export logs as a file
+
+### Changed
+
+- Redesigned Year in review
+
+- Improved the lyrics system
+
+- Reworked the UI/UX of Settings, Wave, Equalizer and Soundprint
+
+- Updated Core plus a few of my own tweaks: better networking, search, relay rotation and player
+
+### Fixed
+
+- Saving lyrics from LRCLIB no longer throws a network error
+
+- Cache system ✨
+
+- The missing likes bug should be gone
+
+**Something broke? - Issues are your friend**
+
+---
+
 ## [0.4.8] **A bit of this, a bit of that, and it's ready**
 [Русский](../CHANGELOG.md)
 

@@ -76,7 +76,7 @@ object Endpoints {
     val starApiActive: Boolean get() = Prefs.star && Prefs.apiStar
 
     fun serviceHosts(service: String): List<String> =
-        if (relayMode in ProRelay.nodes) listOf("https://$service.scnative.dev") else (listOf(activeNode) + relayNodes).distinct().filter { it.matches(Regex("r\\d{1,2}")) }
+        if (activeNode in ProRelay.nodes) listOf("https://$service.scnative.dev") else (listOf(activeNode) + relayNodes).distinct().filter { it.matches(Regex("r\\d{1,2}")) }
             .map { "https://$service.$it.$RELAY_ZONE" }
             .ifEmpty { DEFAULT_RELAYS.map { "https://$service.$it.$RELAY_ZONE" } }
 
@@ -123,23 +123,44 @@ object Endpoints {
 
     val nodes: List<String> get() = listOf(DIRECT) + relayNodes
 
-    val activeNode: String get() = relayMode.takeIf { it in ProRelay.nodes } ?: nodes.getOrElse(apiIndex) { DIRECT }
+    private var proFallback by mutableStateOf(false)
+    private var proOverride by mutableStateOf<String?>(null)
+    val activeNode: String get() = proOverride ?: relayMode.takeIf { !proFallback && it in ProRelay.nodes } ?: nodes.getOrElse(apiIndex) { DIRECT }
+
+    internal fun useHealthyRelay(node: String) {
+        if (node in ProRelay.nodes) {
+            val changed = activeNode != node
+            proOverride = if (node == relayMode) null else node
+            proFallback = false
+            if (changed) Logs.add("host", "node → ${hostOf(node)}")
+        } else if (node in relayNodes) {
+            val wasPro = activeNode in ProRelay.nodes
+            proOverride = null
+            proFallback = relayMode in ProRelay.nodes
+            applyNode(node, forceLog = wasPro)
+        }
+    }
+
+    internal fun relayNodeOf(base: String): String? {
+        val host = base.removePrefix("https://").removePrefix("http://").substringBefore('/')
+        return relayNodes.firstOrNull { host.endsWith(".$it.$RELAY_ZONE") }
+    }
 
     fun hostOf(node: String): String =
         if (node in ProRelay.nodes) "$node.pro.scnative.dev" else if (node == DIRECT) "api.scnative.dev" else "api.$node.$RELAY_ZONE"
 
-    private fun applyNode(node: String) {
+    private fun applyNode(node: String, forceLog: Boolean = false) {
         val i = nodes.indexOf(node)
         if (i < 0) return
         val changed = i != apiIndex || i != streamIndex || i != imageIndex
         commitApi(i)
         commitStream(i)
         commitImage(i)
-        if (changed) Logs.add("host", "node → ${hostOf(node)}")
+        if (changed || forceLog) Logs.add("host", "node → ${hostOf(node)}")
     }
 
     private fun bestNode(list: List<NodeStatus>): String? =
-        list.filter { it.ok }.minWithOrNull(compareBy<NodeStatus>({ it.rank }, { it.ms ?: Long.MAX_VALUE }))?.node
+        list.filter { it.ok && it.node != DIRECT }.minWithOrNull(compareBy<NodeStatus>({ it.rank }, { it.ms ?: Long.MAX_VALUE }))?.node
 
     const val PROBE_BYTES = 64L * 1024
 
@@ -155,7 +176,6 @@ object Endpoints {
         var digest: String? = null
         val md = Sha256()
         val started = monoNanos()
-        var firstByteAt = 0L
         var answered = false
         val served = runCatching {
             Http.engine.stream(req) { res ->
@@ -166,7 +186,6 @@ object Endpoints {
                 while (read < PROBE_BYTES) {
                     val n = runCatching { res.read(buf) }.getOrDefault(-1)
                     if (n < 0) break
-                    if (firstByteAt == 0L) firstByteAt = monoNanos()
                     md.update(buf, 0, n)
                     read += n
                 }
@@ -174,7 +193,7 @@ object Endpoints {
             }
         }.getOrElse { read > 0 }
         if (!served) return@withContext Volume(if (answered || read > 0) read else null, null, false)
-        val elapsedMs = ((monoNanos() - (if (firstByteAt > 0) firstByteAt else started)) / 1_000_000).coerceAtLeast(1)
+        val elapsedMs = ((monoNanos() - started) / 1_000_000).coerceAtLeast(1)
         val tampered = read >= PROBE_BYTES && digest != null &&
             md.digest().toHex() != digest
         Volume(read, read * 8 / elapsedMs, tampered)
@@ -183,6 +202,9 @@ object Endpoints {
     suspend fun choose(node: String) {
         if (node != AUTO && node !in nodes && node !in ProRelay.nodes) return
         relayMode = node
+        proOverride = null
+        proFallback = false
+        Health.kick()
         if (::sp.isInitialized) sp.edit().putString("relay_mode", node).apply()
         if (node == AUTO) {
             val list = statuses.ifEmpty { measure() }
@@ -212,7 +234,7 @@ object Endpoints {
         measuring = true
         return try {
             val list = coroutineScope {
-                nodes.map { n ->
+                relayNodes.map { n ->
                     async {
                         val ms = ping(n)
                         val v = if (ms != null) volume(n) else null
@@ -263,14 +285,23 @@ object Endpoints {
         if (::sp.isInitialized) sp.edit().putInt(key, value).apply()
     }
 
-    private val TOPOLOGY_URLS = listOf(
-        "https://health.scnative.dev/topology",
-        "https://health.r1.relay.scnative.dev/topology",
-        "https://health.r2.relay.scnative.dev/topology",
-    )
+    @Volatile
+    private var lastDiscoverAt = 0L
+
+    private fun topologyUrls(): List<String> =
+        (listOf("https://health.scnative.dev/topology") + (relayNodes + DEFAULT_RELAYS).distinct().map { "https://health.$it.$RELAY_ZONE/topology" }).distinct()
+
+    internal suspend fun refreshRelays(minIntervalMs: Long = 60_000L): Boolean {
+        val now = monoNanos() / 1_000_000
+        if (minIntervalMs > 0L && lastDiscoverAt > 0L && now - lastDiscoverAt < minIntervalMs) return false
+        lastDiscoverAt = now
+        val before = relayNodes
+        runCatching { discoverRelays() }
+        return relayNodes != before
+    }
 
     private suspend fun topologyRelays(): List<String>? = withContext(IoDispatcher) {
-        for (url in TOPOLOGY_URLS) {
+        for (url in topologyUrls()) {
             val nodes = runCatching {
                 val res = Http.engine.execute(HttpRequest(url, profile = HttpProfile.QUICK, forceNetwork = true))
                 if (!res.isSuccessful) null else {
@@ -321,7 +352,12 @@ object Endpoints {
     }
 
     private suspend fun pick(label: String, hosts: List<String>, current: Int, commit: (Int) -> Unit) {
-        val order = (current until hosts.size) + (0 until current)
+        val order = if (hosts.size > 1) {
+            val start = current.coerceIn(1, hosts.lastIndex)
+            (start until hosts.size) + (1 until start)
+        } else {
+            (current until hosts.size) + (0 until current)
+        }
         for (i in order) {
             if (healthy(hosts[i])) {
                 if (i != current) {
@@ -335,11 +371,11 @@ object Endpoints {
     }
 
     suspend fun probeAll() {
-        if (relayMode in ProRelay.nodes) return
-        runCatching { discoverRelays() }
-        if (relayMode in ProRelay.nodes) return
+        if (Prefs.offline || relayMode in ProRelay.nodes || activeNode in ProRelay.nodes) return
+        runCatching { refreshRelays(0L) }
+        if (Prefs.offline || relayMode in ProRelay.nodes || activeNode in ProRelay.nodes) return
         val list = measure()
-        if (relayMode in ProRelay.nodes) return
+        if (Prefs.offline || relayMode in ProRelay.nodes || activeNode in ProRelay.nodes) return
         val mode = relayMode
         val manual = mode != AUTO && list.any { it.node == mode }
         val target = when {

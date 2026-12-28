@@ -9,6 +9,49 @@ class CollectionReadRegressionTest {
     private val json = Json { ignoreUnknownKeys = true }
     private val pending = """{"collection":[{"urn":"soundcloud:tracks:42","title":"Available track"}],"has_more":false,"sync":{"status":"refreshing","lastCompletedAt":null,"retryAfterSeconds":7}}"""
 
+    @Test fun newWaveLikeKeepsTheOnlineLibraryAndItsNextPageVisible() = runBlocking {
+        Likes.reset()
+        try {
+            val saved = (1..401).map { Track(urn = "soundcloud:tracks:$it") }
+            val wave = Track(urn = "soundcloud:tracks:500")
+            Likes.seed(saved)
+            assertTrue(Likes.toggle(wave))
+            val fetch: suspend (Int, Boolean) -> PagedTracks = { page, _ ->
+                PagedTracks(collection = saved.drop(page * 50).take(50), has_more = (page + 1) * 50 < saved.size)
+            }
+            val rows = mutableListOf<Track>()
+            var page = 0
+            do {
+                val (tracks, more) = Library.likedPage(page++, fresh = false, offline = false, fetch = fetch)
+                rows.addAll(tracks)
+            } while (more && page < 10)
+            assertEquals(listOf(wave) + saved, Likes.visible(rows))
+            assertFalse(Likes.toggle(wave))
+            assertEquals(saved, Likes.visible(rows))
+        } finally {
+            Likes.reset()
+        }
+    }
+
+    @Test fun smallPendingResponseKeepsKnownLikesUntilTheServerFinishes() = runBlocking {
+        val cached = (1..150).map { Track(urn = "track:$it") }
+        val known = cached.mapTo(mutableSetOf()) { it.urn }
+        val downloads = cached.take(5) + Track(urn = "not-liked")
+        val preview = Library.likedRows(cached.take(1), cached, downloads, known)
+        assertEquals(cached, preview)
+        var calls = 0
+        var elapsed = 0L
+        val full = CatalogRead.awaitReady(now = { elapsed }, pause = { elapsed += it }) {
+            val body = if (++calls == 1) pending else """{"collection":[],"has_more":false,"sync":{"status":"ready"}}"""
+            MobileApiContract.collectionFailure(body, requireSnapshot = true)?.let { throw it }
+            json.decodeFromString(PagedTracks.serializer(), body)
+        }
+        assertEquals(2, calls)
+        assertEquals(7000L, elapsed)
+        assertTrue(full.complete)
+        assertTrue(Library.likedRows(full.collection, cached, downloads, emptySet()).isEmpty())
+    }
+
     @Test fun availableTracksAreShownWithoutWaitingForBackgroundRefresh() = runBlocking {
         val page = CatalogRead.awaitReady(pause = { fail("Available tracks must not wait") }) {
             MobileApiContract.collectionFailure(pending)?.let { throw it }

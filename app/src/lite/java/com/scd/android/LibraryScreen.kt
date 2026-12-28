@@ -181,6 +181,9 @@ fun LibraryScreen(
             }
 
             val printLikes = Library.soundprint
+            val visibleLocal = LocalPlaylists.visible
+            val likedPlaylists = remember(Library.likedPlaylists) { Library.likedPlaylists.distinctBy { it.urn } }
+            val likedArtists = remember(LikedArtists.artists) { LikedArtists.artists.distinctBy { it.urn } }
             LazyColumn(Modifier.fillMaxSize()) {
                 if (printLikes.isNotEmpty()) {
                     item {
@@ -203,7 +206,7 @@ fun LibraryScreen(
                 item {
                     LibRow(R.drawable.ic_download, stringResource(R.string.downloads)) { view = LibView.Downloaded }
                 }
-                items(LocalPlaylists.visible, key = { "own:" + it.id }) { p ->
+                items(visibleLocal, key = { "own:" + it.id }) { p ->
                     LibRow(
                         R.drawable.ic_music,
                         p.title,
@@ -215,7 +218,7 @@ fun LibraryScreen(
                         view = LibView.PlaylistView(p.id, p.title)
                     }
                 }
-                items(Library.likedPlaylists.distinctBy { it.urn }, key = { "liked:" + it.urn }) { p ->
+                items(likedPlaylists, key = { "liked:" + it.urn }) { p ->
                     LibRow(
                         R.drawable.ic_music,
                         p.title,
@@ -225,7 +228,7 @@ fun LibraryScreen(
                         view = LibView.PlaylistView(p.urn, p.title, owned = false)
                     }
                 }
-                items(LikedArtists.artists.distinctBy { it.urn }, key = { "artist:" + it.urn }) { a ->
+                items(likedArtists, key = { "artist:" + it.urn }) { a ->
                     LibRow(
                         R.drawable.ic_user,
                         a.username,

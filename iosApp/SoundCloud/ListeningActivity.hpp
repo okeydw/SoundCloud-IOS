@@ -1,6 +1,14 @@
 #pragma once
 
+#include <cstdint>
+#include <string>
+
 inline std::string statusText(const std::string& value) {
+    size_t points = 0;
+    for (unsigned char c : value) {
+        if ((c & 0xc0) != 0x80) ++points;
+    }
+    if (points == 1) return value + "\xe2\x80\x8b";
     if (value.size() <= 128) return value;
     size_t end = 128;
     while (end && (static_cast<unsigned char>(value[end]) & 0xc0) == 0x80) --end;

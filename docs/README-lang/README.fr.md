@@ -4,192 +4,177 @@
 <a href="README.be.md"><img src="https://img.shields.io/badge/BE-777777?style=flat-square" alt="Беларуская"/></a>
 <a href="README.zh.md"><img src="https://img.shields.io/badge/ZH-777777?style=flat-square" alt="中文"/></a>
 <a href="README.de.md"><img src="https://img.shields.io/badge/DE-777777?style=flat-square" alt="Deutsch"/></a>
-<a href="README.fr.md"><img src="https://img.shields.io/badge/FR-0048FF?style=flat-square" alt="Français"/></a>
+<a href="README.fr.md"><img src="https://img.shields.io/badge/FR-FF5500?style=flat-square" alt="Français"/></a>
 <a href="README.es.md"><img src="https://img.shields.io/badge/ES-777777?style=flat-square" alt="Español"/></a>
 <a href="README.tr.md"><img src="https://img.shields.io/badge/TR-777777?style=flat-square" alt="Türkçe"/></a>
 <a href="README.ko.md"><img src="https://img.shields.io/badge/KO-777777?style=flat-square" alt="한국어"/></a>
 </p>
 
 <p align="center">
-<a href="https://github.com/okeydw/SoundCloud-iOS/releases/latest">
-<img src="../icon.png" width="160px" />
+<a href="https://github.com/okeydw/SoundCloud-IOS/releases/latest">
+<img src="../icon.png" width="160px" alt="SoundCloud iOS" />
 </a>
 </p>
 
 <h1 align="center">SoundCloud iOS</h1>
 
 <p align="center">
-<b>[<a href="https://github.com/zxcloli666/SoundCloud-Desktop">Version Desktop</a>] · [<a href="https://github.com/okeydw/SoundCloud-Android">Version Android</a>]</b><br>
 <b>Client SoundCloud non officiel pour iPhone et iPad</b><br>
-Sans pub · Sans captcha · Sans censure
+Wave · Playlists · Hors ligne
 </p>
 
 <p align="center">
-<a href="https://github.com/okeydw/SoundCloud-iOS/releases/latest">
-<img src="https://img.shields.io/github/v/release/okeydw/SoundCloud-iOS?style=for-the-badge&logo=github&color=0048FF&label=VERSION" alt="Version"/>
-</a>
-
-<a href="https://github.com/okeydw/SoundCloud-iOS/releases">
-<img src="https://img.shields.io/github/downloads/okeydw/SoundCloud-iOS/total?style=for-the-badge&logo=github&color=0048FF&label=Downloads" alt="Downloads"/>
-</a>
-
-<a href="../../LICENSE">
-<img src="https://img.shields.io/badge/License-MIT-0048FF?style=for-the-badge" alt="License"/>
-</a>
+<a href="https://github.com/okeydw/SoundCloud-IOS/releases/latest"><img src="https://img.shields.io/github/v/release/okeydw/SoundCloud-IOS?style=for-the-badge&logo=github&color=FF5500&label=VERSION" alt="Version"/></a>
+<a href="https://github.com/okeydw/SoundCloud-IOS/releases"><img src="https://img.shields.io/github/downloads/okeydw/SoundCloud-IOS/total?style=for-the-badge&logo=github&color=FF5500&label=Downloads" alt="Downloads"/></a>
+<a href="../../LICENSE"><img src="https://img.shields.io/badge/License-MIT-FF5500?style=for-the-badge" alt="License"/></a>
 </p>
 
 <p align="center">
-<a href="https://github.com/okeydw/SoundCloud-iOS/releases/latest">
-<img src="https://img.shields.io/badge/Télécharger_IPA-0048FF?style=for-the-badge&logo=apple&logoColor=white" alt="Download IPA"/>
-</a>
+<a href="https://github.com/zxcloli666/SoundCloud-Desktop"><img src="https://img.shields.io/badge/Desktop-777777?style=for-the-badge&logo=github&logoColor=white" alt="Desktop"/></a>
+<a href="https://github.com/okeydw/SoundCloud-IOS/releases/latest"><img src="https://img.shields.io/badge/T%C3%A9l%C3%A9charger_IPA-FF5500?style=for-the-badge&logo=apple&logoColor=white" alt="Télécharger IPA"/></a>
+<a href="https://github.com/okeydw/SoundCloud-Android"><img src="https://img.shields.io/badge/Android-777777?style=for-the-badge&logo=android&logoColor=white" alt="Android"/></a>
+</p>
+
+<p align="center">
+<a href="https://t.me/soundcloud_desktop"><b>Telegram</b></a> |
+<a href="https://discord.gg/Au3ebtfYu3"><b>Discord</b></a> |
+<a href="https://getsoundcloud.app/"><b>Site</b></a> |
+<a href="https://docs.getsoundcloud.app/install/ios"><b>Installation iOS</b></a>
 </p>
 
 ---
 
-## Qu'est-ce que c'est ?
+## C’est quoi ?
 
-**SoundCloud iOS** est un client SoundCloud natif pour iPhone et iPad. Il est synchronisé avec [SoundCloud-Desktop](https://github.com/zxcloli666/SoundCloud-Desktop).
+SoundCloud iOS est un client SoundCloud natif pour iPhone et iPad en Kotlin, Compose Multiplatform et AVFoundation. La connexion et la bibliothèque sont identiques à [SoundCloud-Desktop](https://github.com/zxcloli666/SoundCloud-Desktop).
 
-Écrit en **Kotlin + Compose Multiplatform**, avec une interface Glass dans le style de la version Desktop. Actuellement en bêta.
+---
+
+<p align="center">
+<a href="https://github.com/okeydw/SoundCloud-IOS/releases/latest"><img src="https://raw.githubusercontent.com/okeydw/SoundCloud-IOS/fd5cfc86cae9d40f0ef3b605e5ca57ee36c1aaf9/readme/poster-fr.webp" width="100%" alt="Aperçu SoundCloud iOS : Wave, Shazam, Top Charts, clips, profil, Bilan annuel, EQ et 8D" /></a>
+</p>
+
+---
+
+> [!WARNING]
+> **Gratuit ou Star**
+>
+> L’appli s’utilise gratuitement, sans pub ni captcha. **Star** est optionnel pour des fonctions bonus et pour soutenir les serveurs.
+>
+> - **Gratuit :** audio HQ, Wave, Shazam, Top Charts, paroles, clips, playlists et likes, hors ligne et cache, EQ 10 bandes, vitesse et tonalité, import, thèmes et palette RGB, Bilan de l’année, jusqu’à 10 superlikes, SoundCloud Auto.
+> - **Star :** audio UQ, scènes sonores (8D, réverbe, basses, vitesse), serveur dédié sans file d’attente, style de profil (aura, polices, dégradés, lueur), thèmes du Bilan, superlikes illimités.
+> - **Tags de profil :** vendus séparément dans la boutique de tags, sans abonnement Star.
+
+---
+
+## Voir en direct
+
+### Paroles en direct
+
+<img src="https://raw.githubusercontent.com/okeydw/SoundCloud-IOS/fd5cfc86cae9d40f0ef3b605e5ca57ee36c1aaf9/readme/live-lyrics-fr.webp" width="100%" alt="Paroles en direct" />
+
+Le surlignage suit par lettre, mot ou ligne entière. Les paroles absentes se cherchent sur LRCLIB et se recalent localement.
+
+### Clips dans le lecteur
+
+<img src="https://raw.githubusercontent.com/okeydw/SoundCloud-IOS/fd5cfc86cae9d40f0ef3b605e5ca57ee36c1aaf9/readme/live-clips-fr.webp" width="100%" alt="Clips dans le lecteur" />
+
+Si un morceau a un clip, il peut remplacer la pochette carrée ou s’afficher en fond de tout le lecteur.
+
+---
+
+<details>
+<summary><b>Comparaison avec SoundCloud officiel</b></summary>
+
+| Fonction | SoundCloud officiel | SoundCloud iOS |
+| --- | :---: | :---: |
+| Sans pub ni captcha | non | oui |
+| Multilingue (dont français) | non | oui |
+| Wave et empreinte sonore | non | oui |
+| Shazam et Top Charts intégrés | non | oui |
+| Paroles et clips dans le lecteur | partiel | oui |
+| EQ 10 bandes, vitesse et tonalité | non | oui |
+| Scènes sonores (8D, réverbe, basses) | non | oui (Star) |
+| Hors ligne et cache | abonnement | oui |
+| Bilan de l’année | partiel | oui (thèmes bonus - Star) |
+| Import Spotify, Yandex, YouTube et VK | non | oui |
+| Thèmes et palette RGB | non | oui |
+| Style de profil (pseudo, aura) | non | oui (Star) |
+| SoundCloud Auto (Raccourcis iOS 17+) | non | oui |
+
+</details>
 
 ---
 
 ## Télécharger
 
-Va sur la [page des versions](https://github.com/okeydw/SoundCloud-iOS/releases/latest) et télécharge le fichier qu'il te faut :
+Ouvre la [page des versions](https://github.com/okeydw/SoundCloud-IOS/releases/latest) et télécharge le fichier adapté :
 
-| Fichier | S'installe avec |
+| Fichier | Outil |
 | --- | --- |
 | `SoundCloud-iOS-vX.Y.Z.tipa` | TrollStore |
 | `SoundCloud-iOS-vX.Y.Z.ipa` | AltStore, SideStore, Sideloadly |
 
-**Configuration requise :** iOS 15.0 ou plus récent. La compilation n'est pas signée avec un certificat Apple, elle ne s'installe donc qu'avec ces outils.
+iOS 15.0 minimum. Les builds ne sont pas signés par Apple. [Guide d’installation](https://docs.getsoundcloud.app/install/ios).
 
-**Installation :** guide pas à pas [ici](https://docs.getsoundcloud.app/install/ios).
-
-**Pas encore sur iOS :** import, SoundCloud Auto, choix de la sortie audio et mises à jour depuis l'application.
+*(Certaines captures viennent de l’interface Glass identique sur Android.)*
 
 ---
 
-## Se connecter
+## Connexion
 
-Vient ensuite la connexion, via SoundCloud ou avec un QR code depuis la version Desktop.
-
-1. **QR depuis le Desktop (recommandé).** Dans [SoundCloud-Desktop](https://github.com/zxcloli666/SoundCloud-Desktop), ouvre Paramètres -> Compte -> Transférer la session vers un autre appareil, puis scanne le QR code.
-2. **QR depuis le téléphone.** Sur l'écran de connexion, appuie sur "Afficher le QR de connexion" et scanne-le là où tu es déjà connecté.
-3. **Via le navigateur.** Le bouton "Se connecter via le navigateur" ouvre la connexion SoundCloud habituelle. Cette session peut sauter si tu te connectes ailleurs ensuite.
+1. **QR depuis Desktop (recommandé).** Dans [SoundCloud-Desktop](https://github.com/zxcloli666/SoundCloud-Desktop), ouvre Paramètres -> Compte -> Transférer la session et scanne le code.
+2. **QR depuis le téléphone.** Appuie sur « Afficher le QR de connexion » et scanne-le depuis un appareil déjà connecté.
+3. **Navigateur.** Connexion SoundCloud classique ; la session peut se réinitialiser si tu te connectes ailleurs.
 
 ---
 
-## Captures d'écran
+## Ce qui est inclus
 
-> Les couleurs du fond, de l'accent et du texte se changent avec une palette RVB. Tu peux aussi ajouter une image de fond et des effets.
-
-<p align="center">
-<img src="../screenshots/full/wave.png" width="24%" />
-<img src="../screenshots/full/player.png" width="24%" />
-<img src="../screenshots/full/search.png" width="24%" />
-<img src="../screenshots/full/suggestions.png" width="24%" />
-</p>
-<p align="center">
-<img src="../screenshots/full/library.png" width="24%" />
-<img src="../screenshots/full/playlists.png" width="24%" />
-<img src="../screenshots/full/settings.png" width="24%" />
-</p>
+- **Wave et empreinte sonore** - recommandations selon tes likes et ton historique, carte repliable et mode plein écran.
+- **Shazam et Top Charts** - reconnaissance au micro et classements 24 h / 7 j / 30 j dans la recherche.
+- **Bilan de l’année** - diapositives, galaxie sonore, top 50, époques et poster.
+- **Profil et boutique de tags** - aura, polices, dégradés (Star) et packs de tags avec aperçu (vendus à part).
+- **Audio** - EQ 10 bandes, préréglages, vitesse, tonalité et préampli. 8D, réverbe et basses avec Star.
+- **Lecteur et bibliothèque** - paroles live, file glisser-déposer, liste d’artistes façon Spotify, playlists locales et cloud.
+- **Hors ligne et batterie** - cache hors ligne, avatars hors ligne, vérif HLS, mode économie manuel ou lié à iOS, export des logs.
+- **Import et automatisations** - YouTube / YouTube Music, Spotify, Yandex Music, VK Music, TXT / CSV / M3U, SoundCloud Auto pour Raccourcis iOS 17+.
 
 ---
 
-## Fonctionnalités
+## Contact
 
-### Musique
+Questions et discussions : [Discord](https://discord.gg/Au3ebtfYu3) | [Telegram](https://t.me/soundcloud_desktop) | [Statut des hôtes](https://status.soundcloud-desktop.fun/)
 
-- **Vague et recommandations** - notre propre système de recommandations basé sur tes likes et ton historique d'écoute
-- **Recherche** - titres, artistes, playlists, albums et recherche par ambiance (un réseau neuronal choisit les titres selon le contexte)
-- **Lecteur** - lecture aléatoire, répétition, file d'attente, paroles, likes et dislikes. Touche le nom de l’artiste dans le lecteur déplié pour ouvrir son profil. Dans les listes, toucher le nom lance le titre.
-- **Égaliseur** - préréglages prêts à l'emploi et possibilité de créer le tien
-- **Vitesse et hauteur** - conserve la hauteur en changeant la vitesse, laisse-la suivre la vitesse ou règle-la indépendamment en demi-tons. Ces commandes se trouvent dans les réglages de l’égaliseur.
-- **Images personnelles** - choisis, remplace ou supprime un fond depuis Photos, puis règle le flou et l’assombrissement dans les paramètres d’apparence. La pochette d’une playlist peut être changée depuis son menu.
-- **Playlists** - tes propres playlists locales synchronisées avec SoundCloud, publiques ou privées, l'ordre des titres se change par glisser-déposer et reste enregistré
-- **Tri et ordre des favoris** - une icône compacte au-dessus des titres dans « Moi » : titre, artiste, durée et autres champs. « Modifier l’ordre » permet de déplacer les favoris manuellement ; cet ordre est enregistré sur l’appareil et utilisé pour la lecture. Les playlists n’ont pas de commande de tri.
-- **Historique et statistiques** - temps d'écoute, top titres et artistes, graphiques par jour et par heure
-- **Profils** - s'abonner et se désabonner, liens du profil SoundCloud
-
-### Mode hors ligne
-
-- Téléchargement de titres et de playlists, mode hors ligne avec cache
-- **Réparation HLS** - les titres enregistrés sont vérifiés avant la lecture. Lance une vérification des téléchargements et du cache dans Paramètres → Stockage → Vérifier l’intégrité. Les téléchargements endommagés sont réparés ou retéléchargés avec une connexion ; le cache incomplet est supprimé puis rechargé à la lecture. Le titre en cours est ignoré et le résultat indique les fichiers restants.
+Exporte les logs dans Paramètres -> Logs -> Exporter et joins-les à une [GitHub Issue](https://github.com/okeydw/SoundCloud-IOS/issues/new/choose).
 
 ---
 
-## Retours
-Communauté: [Discord](https://discord.gg/Au3ebtfYu3)
+## Stack et développement
 
-Tu as trouvé un bug ou tu as une idée ? Le plus simple est "Paramètres -> À propos du système -> Support de l'app iOS" ou un ticket sur Discord. Tu peux aussi [ouvrir une issue](https://github.com/okeydw/SoundCloud-Android/issues/new/choose) toi-même et joindre les logs : "Paramètres -> Logs -> Copier".
-
----
-
-## Stack
-
-| Couche | Technologies |
+| Couche | Tech |
 | --- | --- |
 | Langage | Kotlin |
 | UI | Compose Multiplatform, Haze (verre) |
-| Audio | AVFoundation, lecture en arrière-plan et commandes sur l'écran verrouillé |
-| Réseau | NSURLSession, kotlinx.serialization |
-| Images | Coil 3 |
-| Caméra | AVFoundation (scanner QR) |
-| Stockage | NSUserDefaults (paramètres, session), index JSON des téléchargements et des playlists |
+| Audio | AVFoundation, `MTAudioProcessingTap` |
+| Réseau | NSURLSession, kotlinx.serialization, SoundCloud Core (Rust) |
+| Stockage | NSUserDefaults, index JSON des téléchargements et playlists |
 
-Backend: [SoundCloud-Backend](https://github.com/zxcloli666/SoundCloud-Backend).
-
-État des serveurs [ici](https://status.soundcloud-desktop.fun/)
-
-**Compatibilité :** iOS 15.0 ou plus récent, iPhone et iPad.
-
-La liste complète des changements se trouve dans [CHANGELOG.md](../../CHANGELOG.md).
-
----
-
-## Pour les développeurs
-
-**Compilation :** macOS, Xcode, JDK 17, [XcodeGen](https://github.com/yonaskolb/XcodeGen).
+La compilation demande macOS, Xcode, JDK 17 et [XcodeGen](https://github.com/yonaskolb/XcodeGen) :
 
 ```bash
-./gradlew :core:compileKotlinIosArm64 :ui:compileKotlinIosArm64# le code commun compile pour iOS
-cd iosApp && xcodegen generate                                    # projet Xcode depuis project.yml
-open SoundCloud.xcodeproj                                         # le framework Kotlin se compile tout seul
+./gradlew :core:compileKotlinIosArm64 :ui:compileKotlinIosArm64
+cd iosApp && xcodegen generate
+open SoundCloud.xcodeproj
 ```
 
-**Sources :**
+Les tags `vX.Y.Z` génèrent `.ipa` et `.tipa` non signés. Les tags avec tiret (`vx.y.z-beta.n`) sont des préversions (Pre-release) sans notification de mise à jour dans l’appli. Si tu veux tester les nouveautés, fonce, mais garde en tête qu’elle est non-stable.
 
-| Dossier | Contenu |
-| --- | --- |
-| `core/src/commonMain` | logique commune : API, lecteur, téléchargements, playlists |
-| `core/src/iosMain` | iOS : lecteur AVFoundation, réseau, téléchargements, stockage |
-| `ui/src/commonMain` | interface Glass |
-| `ui/src/iosMain` | iOS : paramètres, scanner QR, point d'entrée |
-| `iosApp` | projet Xcode (XcodeGen) |
+Le réseau et le cache reposent sur le cœur Rust commun [SoundCloud Core](https://github.com/zxcloli666/SoundCloud-Core) (Desktop, Android et iOS).
 
-**Publication :** un tag `vX.Y.Z` (doit correspondre à `versionName` dans `app/build.gradle.kts`) compile des fichiers `.ipa` et `.tipa` non signés et les publie dans la version. Pour une compilation de test sans version, le workflow `iOS` se lance à la main dans Actions ou avec un commit contenant `[ipa]` dans le message.
-
-**Backend :**
-
-| Domaine | Rôle |
-|---|---|
-| `api.scnative.space`, `api-star.scnative.space` | API |
-| `stream.scnative.space`, `stream-star.scnative.space` | audio |
-| `storage.scnative.space`, `storage-star.scnative.space`, `s3.scnative.space` | stockage des titres |
-| `images.scnative.space` | pochettes |
-| `pay.scnative.space` | paiement STAR |
-| `health.scnative.space` | vérification de la connexion |
-| `call-*.scnative.space` | « Réseau des utilisateurs » |
-| `*.relay.scnative.space` | routes de secours |
-| `soundcloud.com`, `api-v2.soundcloud.com`, `*.sndcdn.com` | téléchargement direct du titre depuis SoundCloud |
-
-Protocole de connexion par QR : [qr-link-protocol.md](https://github.com/zxcloli666/SoundCloud-Desktop/blob/main/docs/qr-link-protocol.md) dans le dépôt Desktop.
+Historique des versions dans [CHANGELOG.md](../CHANGELOG.en.md).
 
 ---
-
 
 ## Statistiques
 
@@ -201,18 +186,16 @@ Protocole de connexion par QR : [qr-link-protocol.md](https://github.com/zxcloli
 
 ## Licence
 
-MIT. Détails dans le fichier [LICENSE](../../LICENSE).
+MIT. Détails dans [LICENSE](../../LICENSE).
 
-_SoundCloud est une marque de SoundCloud Ltd. Cette application n'est pas affiliée à SoundCloud._
-
----
+_SoundCloud est une marque de SoundCloud Ltd. Cette application n’est pas affiliée à SoundCloud._
 
 <p align="center">
-<a href="https://github.com/okeydw/SoundCloud-iOS/releases/latest">
-<img src="https://img.shields.io/badge/Télécharger_SoundCloud_iOS-0048FF?style=for-the-badge&logo=apple&logoColor=white" alt="Télécharger SoundCloud iOS"/>
+<a href="https://github.com/okeydw/SoundCloud-IOS/releases/latest">
+<img src="https://img.shields.io/badge/T%C3%A9l%C3%A9charger_SoundCloud_iOS-FF5500?style=for-the-badge&logo=apple&logoColor=white" alt="Télécharger SoundCloud iOS"/>
 </a>
 </p>
 
 <p align="center">
-<code>soundcloud ios</code> · <code>soundcloud iphone</code> · <code>soundcloud ipa</code> · <code>soundcloud ipad</code> · <code>soundcloud trollstore</code> · <code>client soundcloud</code> · <code>soundcloud sans pub</code> · <code>soundcloud bloqué</code> · <code>soundcloud ne fonctionne pas</code> · <code>soundcloud alternative client</code> · <code>soundcloud no ads</code>
+<code>soundcloud ios</code> · <code>soundcloud iphone</code> · <code>soundcloud ipa</code> · <code>soundcloud ipad</code> · <code>soundcloud trollstore</code> · <code>soundcloud для айфона</code> · <code>soundcloud без рекламы</code> · <code>soundcloud россия</code> · <code>soundcloud не работает</code> · <code>soundcloud заблокирован</code> · <code>soundcloud без капчи</code> · <code>soundcloud alternative client</code> · <code>soundcloud no ads</code>
 </p>

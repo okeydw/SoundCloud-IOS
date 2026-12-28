@@ -1,6 +1,7 @@
 package com.scd.android
 
 object ImageRoute {
+    const val HEDGE_DELAY_MS = 1_500L
     private const val COOL_MS = 60_000L
     private const val MAX_PROXIES = 3
     private val down = HashMap<String, Long>()
@@ -18,12 +19,14 @@ object ImageRoute {
 
     fun candidates(target: String, encoded: String): List<String> {
         val now = nowMillis()
-        val hosts = (listOf(Endpoints.imageBase) + Endpoints.imageHosts).distinct()
+        val relays = Endpoints.imageHosts.drop(1)
+        val directProxy = Endpoints.imageHosts.firstOrNull()
+        val hosts = (listOf(Endpoints.imageBase) + relays + listOfNotNull(directProxy)).distinct()
         val (live, cooling) = locked(lock) { hosts.partition { now - (down[it] ?: 0L) >= COOL_MS } }
         return (live.take(MAX_PROXIES) + cooling.take(1)).map { "$it/?t=$encoded" } + target
     }
 
-    fun failover(code: Int) = code == 403 || code == 408 || code == 429 || code >= 500
+    fun failover(code: Int) = code == 403 || code == 404 || code == 408 || code == 429 || code >= 500
 
     fun failed(url: String, why: String) {
         locked(lock) { down[base(url)] = nowMillis() }
@@ -31,6 +34,9 @@ object ImageRoute {
     }
 
     fun ok(url: String) {
-        locked(lock) { down.remove(base(url)) }
+        val host = base(url)
+        locked(lock) { down.remove(host) }
+        val idx = Endpoints.imageHosts.indexOf(host)
+        if (idx >= 1 && idx != Endpoints.imageIndex) Endpoints.commitImage(idx)
     }
 }

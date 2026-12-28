@@ -42,6 +42,8 @@ object LauncherIcons {
         "synthwave" to R.string.icon_synthwave,
         "cassette" to R.string.icon_cassette,
         "classic" to R.string.icon_classic,
+        "frost" to R.string.icon_frost,
+        "polar_night" to R.string.icon_polar_night,
     )
     private val all get() = labels.keys
 
@@ -49,7 +51,7 @@ object LauncherIcons {
         ComponentName(context.packageName, alias(id)), PackageManager.MATCH_DISABLED_COMPONENTS,
     ).loadIcon(context.packageManager)
 
-    private fun alias(id: String) = "com.scd.android.Icon" + id.replaceFirstChar { it.uppercase() }
+    private fun alias(id: String) = "com.scd.android.Icon" + id.split('_').joinToString("") { part -> part.replaceFirstChar { it.uppercase() } }
 
     fun default(context: Context): String = if (context.packageName.endsWith(".full")) VIOLET else BLUE
 

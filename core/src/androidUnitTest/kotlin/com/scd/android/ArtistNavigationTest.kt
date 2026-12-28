@@ -94,4 +94,32 @@ class ArtistNavigationTest {
             assertNull(CatalogRepo.scUserUrn(it))
         }
     }
+
+    @Test
+    fun artistLinksPreserveAvatarsAndNavigableFiltersOutPlainText() {
+        val primary = EnrichmentArtist("artist-a", "Singer", avatar_url = "https://img/a.jpg")
+        val guest = EnrichmentArtist("artist-b", "Guest")
+        val unknown = EnrichmentArtist(name = "Unmatched")
+        val track = Track(
+            urn = "soundcloud:tracks:1",
+            user = TrackUser("soundcloud:users:123", "Guest", avatar_url = "https://img/u.jpg"),
+            enrichment = TrackEnrichment(
+                primary_artist = primary,
+                participants = listOf(
+                    EnrichmentParticipant(guest, "featured"),
+                    EnrichmentParticipant(unknown, "featured"),
+                ),
+            ),
+        )
+        val links = track.artistLinks()
+        assertEquals("https://img/a.jpg", links[0].avatarUrl)
+        assertEquals("https://img/u.jpg", links[1].avatarUrl)
+        assertNull(links[2].avatarUrl)
+        assertEquals(listOf("Singer", "Guest"), links.navigable().map { it.name })
+        val fallback = Track(
+            urn = "soundcloud:tracks:2",
+            user = TrackUser("soundcloud:users:999", "Solo", avatar_url = "https://img/solo.jpg"),
+        ).artistLinks().single()
+        assertEquals("https://img/solo.jpg", fallback.avatarUrl)
+    }
 }

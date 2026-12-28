@@ -30,6 +30,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -197,6 +199,8 @@ fun GlassLoginScreen(onGuest: () -> Unit) {
                     color = p.text2,
                     modifier = Modifier.clip(CircleShape).pressable { showPull = true }.padding(horizontal = 12.dp, vertical = 10.dp),
                 )
+                Spacer(Modifier.height(10.dp))
+                QuickLoginBar(glass = true, onSignedIn = { sid -> SessionGuard.signIn(context, sid) })
                 if (Downloads.downloaded.isNotEmpty()) {
                     Spacer(Modifier.height(6.dp))
                     OrDivider()
@@ -207,6 +211,46 @@ fun GlassLoginScreen(onGuest: () -> Unit) {
             Spacer(Modifier.height(24.dp))
         }
     }
+}
+
+@Composable
+internal fun AccountQrScanner(onDismiss: () -> Unit) {
+    val context = LocalAppContext.current
+    val camera = LocalQrCamera.current ?: return
+    var granted by remember { mutableStateOf(camera.hasPermission(context)) }
+    var denied by remember { mutableStateOf(false) }
+    var invalid by remember { mutableStateOf(false) }
+    var accepted by remember { mutableStateOf(false) }
+    val requestPermission = camera.rememberPermissionRequest {
+        granted = it
+        denied = !it
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(Res.string.link_scan_title)) },
+        text = {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                ScannerFrame(active = granted && !accepted, granted = granted, denied = denied,
+                    onEnable = requestPermission, onCode = { raw ->
+                        if (!accepted) {
+                            val link = QrLink.parse(raw)
+                            invalid = link == null
+                            if (link != null) {
+                                accepted = true
+                                onDismiss()
+                                PendingLink.set(link.first, pull = link.second, fromScanner = true)
+                            }
+                        }
+                    })
+                Spacer(Modifier.height(12.dp))
+                Text(stringResource(if (invalid) Res.string.qr_not_link else Res.string.qr_scan_prompt))
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(Res.string.cancel)) } },
+        containerColor = LocalGlass.current.scrim,
+        titleContentColor = LocalGlass.current.text,
+        textContentColor = LocalGlass.current.text2,
+    )
 }
 
 @Composable

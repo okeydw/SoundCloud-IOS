@@ -318,7 +318,7 @@ class PlaybackService : MediaSessionService() {
     @OptIn(UnstableApi::class)
     private fun prefetchNext(player: Player) {
         val factory = prefetchFactory ?: return
-        if (Prefs.offline) return
+        if (Prefs.offline || BatterySaver.active) return
         if (Prefs.prefetchWifiOnly && NetMonitor.isMetered(this)) return
         val idx = player.nextMediaItemIndex
         if (idx == C.INDEX_UNSET) return
@@ -331,7 +331,8 @@ class PlaybackService : MediaSessionService() {
         prefetchWriter?.cancel()
         prefetchedUrn = urn
         prefetchJob = scope.launch {
-            kotlinx.coroutines.delay(5_000)
+            kotlinx.coroutines.delay(12_000)
+            if (BatterySaver.active || Prefs.offline) return@launch
             val writer = androidx.media3.datasource.cache.CacheWriter(
                 factory.createDataSource(),
                 androidx.media3.datasource.DataSpec(uri),
@@ -353,14 +354,15 @@ class PlaybackService : MediaSessionService() {
         historyJob?.cancel()
         historyJob = scope.launch(Dispatchers.Main) {
             while (true) {
-                kotlinx.coroutines.delay(2_000)
                 if (player.currentMediaItem?.mediaId != urn) return@launch
                 val pos = player.currentPosition
                 val dur = player.duration
-                if (pos >= 30_000L || (dur > 0L && pos >= dur / 2)) {
+                val threshold = if (dur > 0L) minOf(30_000L, dur / 2) else 30_000L
+                if (pos >= threshold) {
                     reportHistory(player.currentMediaItem)
                     return@launch
                 }
+                kotlinx.coroutines.delay(if (player.isPlaying) (threshold - pos).coerceIn(1_000L, 10_000L) else 5_000L)
             }
         }
     }

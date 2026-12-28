@@ -1,7 +1,19 @@
 package com.scd.android
 
 actual object StreamInfo {
-    actual fun wasHq(urn: String?): Boolean = false
+    private val current = androidx.compose.runtime.mutableStateOf<Pair<String, Quality?>?>(null)
+
+    internal fun playing(urn: String?, tier: Quality?) {
+        current.value = urn?.let { it to tier }
+    }
+
+    actual fun badge(urn: String?): String {
+        val active = current.value
+        val tier = if (active != null && active.first == urn) active.second else urn?.let(ServedQuality::of)
+        return tier?.badge ?: "?"
+    }
+
+    actual fun wasHq(urn: String?): Boolean = badge(urn) in setOf("HQ", "UQ")
 }
 
 actual object BlurSupport {
@@ -30,4 +42,4 @@ actual object Updater {
     actual fun install(context: PlatformContext) {}
 }
 
-actual suspend fun platformArtHash(track: Track): Long? = null
+

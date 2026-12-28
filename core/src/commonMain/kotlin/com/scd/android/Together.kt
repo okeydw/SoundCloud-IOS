@@ -689,7 +689,10 @@ object Together {
             }
             val position = positionAt(pb, serverTime())
             if (position < 0) {
-                delay((-position / pb.rate).toLong())
+                val rate = pb.rate.coerceAtLeast(0.25)
+                delay((-position / rate).toLong())
+                val after = playback() ?: return
+                if (after.trackUrn != urn || after.status != PLAYING || player.currentUrn != urn) return
                 player.seekTo(0L)
             } else {
                 player.seekTo(position.toLong())

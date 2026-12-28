@@ -61,4 +61,25 @@ class LyricsFlowTest {
         assertTrue(result!!.hasText)
         assertTrue(waits.all { it in 5_000L..30_000L })
     }
+
+    @Test fun personalLyricsPayloadKeepsTextWithLrclibId() {
+        val lrc = "[ar:Artist]\n[00:01.00][00:02.00]Line"
+        val synced = buildPersonalLyricsPayload(lrc, 42L, "Line")
+        assertEquals(42L, synced.lrclibId)
+        assertEquals(lrc, synced.syncedLrc)
+        assertEquals("Line", synced.plainText)
+
+        val plain = buildPersonalLyricsPayload("Just words", 7L)
+        assertEquals(7L, plain.lrclibId)
+        assertNull(plain.syncedLrc)
+        assertEquals("Just words", plain.plainText)
+
+        assertTrue(isStrictLrc(lrc))
+        assertFalse(isStrictLrc("[00:12.35]First\nSecond line"))
+        assertFalse(isStrictLrc("[00:60.00]Bad seconds"))
+        val malformed = buildPersonalLyricsPayload("[00:12.35]First\nSecond line", 9L)
+        assertEquals(9L, malformed.lrclibId)
+        assertNull(malformed.syncedLrc)
+        assertEquals("[00:12.35]First\nSecond line", malformed.plainText)
+    }
 }

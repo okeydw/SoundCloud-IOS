@@ -4,6 +4,7 @@ import kotlinx.cinterop.*
 import platform.AudioToolbox.*
 import platform.CoreAudioTypes.*
 import platform.MediaToolbox.*
+import platform.posix.memcpy
 import platform.posix.memset
 import kotlin.math.ceil
 import kotlin.concurrent.Volatile
@@ -161,7 +162,7 @@ internal class IosPitchUnit private constructor(
     }
 
     fun process(frames: Int, flags: UInt, list: CPointer<AudioBufferList>, framesOut: CPointer<LongVar>, flagsOut: CPointer<UIntVar>?) {
-        check(!disposed && frames in 1..maxFrames)
+        check(!disposed && frames in 1..maxFrames && list.pointed.mNumberBuffers.toInt() >= buffers)
         if (flags and kMTAudioProcessingTapFlag_StartOfStream != 0u) reset()
         val cents = request.cents
         if (cents != appliedCents) {
@@ -173,13 +174,20 @@ internal class IosPitchUnit private constructor(
             render(count, scratch)
             priming -= count
         }
-        render(frames, list)
+        render(frames, scratch)
         val count = if (sourceEnded) minOf(frames.toLong(), (sourceFrames - returnedFrames).coerceAtLeast(0L)).toInt() else frames
+        val byteCount = count * bytesPerFrame
+        for (i in 0 until buffers) {
+            val b = buffer(list, i)
+            val dst = b.mData
+            check(dst != null && b.mDataByteSize >= byteCount.toUInt())
+            if (byteCount > 0) memcpy(dst, output[i], byteCount.toULong())
+            b.mDataByteSize = byteCount.toUInt()
+        }
         returnedFrames += count
         framesOut.pointed.value = count.toLong()
         flagsOut?.pointed?.value = (flags and kMTAudioProcessingTapFlag_StartOfStream) or
             (if (sourceEnded && returnedFrames >= sourceFrames) kMTAudioProcessingTapFlag_EndOfStream else 0u)
-        for (i in 0 until buffers) buffer(list, i).mDataByteSize = (count * bytesPerFrame).toUInt()
     }
 }
 

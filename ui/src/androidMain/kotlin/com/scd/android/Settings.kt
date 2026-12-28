@@ -91,6 +91,8 @@ private object Sec {
     const val IMPORT_YOUTUBE = 12
     const val IMPORT_YANDEX = 13
     const val UPLOAD = 14
+    const val IMPORT_VK = 15
+    const val SC_ACCOUNT = 16
 }
 
 
@@ -123,9 +125,11 @@ actual fun SettingsScreen(
         SettingsPage(Sec.LOGS, stringResource(R.string.tab_logs), stringResource(R.string.settings_logs_sub), painterResource(R.drawable.ic_history), 2),
         SettingsPage(Sec.ADVANCED, stringResource(R.string.tab_advanced), stringResource(R.string.settings_advanced_sub), painterResource(R.drawable.ic_settings), 0, Sec.VISUAL),
         SettingsPage(Sec.NETWORK, stringResource(R.string.relay_section), stringResource(R.string.relay_section_sub), painterResource(R.drawable.ic_wave), 2, Sec.ACCOUNT),
+        SettingsPage(Sec.SC_ACCOUNT, stringResource(R.string.account_sc_card_title), stringResource(R.string.account_sc_row_sub), painterResource(R.drawable.ic_soundcloud), 0, Sec.ACCOUNT),
         SettingsPage(Sec.IMPORT_SPOTIFY, stringResource(R.string.import_sp_title), "", painterResource(R.drawable.ic_playlist_import), 1, Sec.IMPORT),
         SettingsPage(Sec.IMPORT_YOUTUBE, stringResource(R.string.import_yt_section), "", painterResource(R.drawable.ic_playlist_import), 1, Sec.IMPORT),
         SettingsPage(Sec.IMPORT_YANDEX, stringResource(R.string.import_src_yandex), "", painterResource(R.drawable.ic_playlist_import), 1, Sec.IMPORT),
+        SettingsPage(Sec.IMPORT_VK, stringResource(R.string.import_src_vk), "", painterResource(R.drawable.ic_playlist_import), 1, Sec.IMPORT),
     ) + if (UPLOAD_VISIBLE && Api.sessionId != null) listOf(SettingsPage(Sec.UPLOAD, stringResource(R.string.upload_title),
         stringResource(R.string.upload_sub_short), painterResource(R.drawable.ic_upload), 1)) else emptyList()
 
@@ -260,6 +264,13 @@ actual fun SettingsScreen(
                     )
                 }
                 Spacer(Modifier.height(16.dp))
+                if (!Prefs.offline && !Api.sessionId.isNullOrBlank()) {
+                    SettingsRow(
+                        R.drawable.ic_soundcloud,
+                        stringResource(R.string.account_sc_card_title),
+                        stringResource(R.string.account_sc_row_sub),
+                    ) { section = Sec.SC_ACCOUNT }
+                }
                 SettingsRow(R.drawable.ic_share, stringResource(R.string.link_share_title), stringResource(R.string.link_share_sub)) { showPushQr = true }
                 SettingsRow(R.drawable.ic_user, stringResource(R.string.link_scan_title), stringResource(R.string.link_scan_sub)) { scanQr() }
                 SettingsRow(R.drawable.ic_wave, stringResource(R.string.relay_section), stringResource(R.string.relay_section_sub)) { section = Sec.NETWORK }
@@ -844,6 +855,40 @@ actual fun SettingsScreen(
                         onValueChange = { Prefs.changeBackgroundDim(it) },
                         valueRange = 0.2f..0.95f,
                     )
+
+                    Spacer(Modifier.height(12.dp))
+                    SettingSwitch(
+                        title = stringResource(R.string.background_player),
+                        hint = stringResource(R.string.background_player_hint),
+                        checked = Prefs.playerBackgroundImage,
+                    ) { Prefs.changePlayerBackgroundImage(it) }
+
+                    if (Prefs.playerBackgroundImage) {
+                        if (BlurSupport.available) {
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                stringResource(R.string.background_player_blur) +
+                                    "  ${Prefs.effectivePlayerBgBlurRadius.toInt()}",
+                                fontWeight = FontWeight.Medium,
+                            )
+                            androidx.compose.material3.Slider(
+                                value = Prefs.effectivePlayerBgBlurRadius,
+                                onValueChange = { Prefs.changePlayerBackgroundBlurRadius(it) },
+                                valueRange = 0f..60f,
+                            )
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            stringResource(R.string.background_player_dim) +
+                                "  ${(Prefs.effectivePlayerBgDim * 100).toInt()}%",
+                            fontWeight = FontWeight.Medium,
+                        )
+                        androidx.compose.material3.Slider(
+                            value = Prefs.effectivePlayerBgDim,
+                            onValueChange = { Prefs.changePlayerBackgroundDim(it) },
+                            valueRange = 0f..0.95f,
+                        )
+                    }
                 }
 
                 Spacer(Modifier.height(20.dp))
@@ -991,16 +1036,23 @@ actual fun SettingsScreen(
                     stringResource(R.string.import_src_yandex),
                     if (Prefs.ymToken.isNotBlank()) ExternalAccounts.yandex?.name ?: connected else none,
                 ) { section = Sec.IMPORT_YANDEX }
+                SettingsRow(
+                    R.drawable.ic_user,
+                    stringResource(R.string.import_src_vk),
+                    if (Prefs.vkToken.isNotBlank()) ExternalAccounts.vk?.name ?: connected else none,
+                ) { section = Sec.IMPORT_VK }
             } }
             Sec.IMPORT_SPOTIFY -> SettingsPanel { SpotifyAccountSection() }
             Sec.IMPORT_YOUTUBE -> SettingsPanel { YouTubeAccountSection() }
             Sec.IMPORT_YANDEX -> SettingsPanel { YandexAccountSection() }
+            Sec.IMPORT_VK -> SettingsPanel { VkAccountSection() }
+            Sec.SC_ACCOUNT -> NativeAccountSettingsSection()
             Sec.UPLOAD -> SettingsPanel { UploadSection() }
 
             Sec.LOGS -> SettingsPanel {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        "${Logs.lines.size}",
+                        if (Logs.totalCount > Logs.lines.size) "${Logs.lines.size} / ${Logs.totalCount}" else "${Logs.totalCount}",
                         Modifier.weight(1f),
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1887,6 +1939,7 @@ private fun SupportBlock() {
 private fun androidSettingsFeatures(page: Int): List<SettingsFeature> = when (page) {
     Sec.ACCOUNT -> listOf(
         SettingsFeature(stringResource(R.string.account_sync_title), stringResource(R.string.account_sync_hint)),
+        SettingsFeature(stringResource(R.string.account_sc_card_title), stringResource(R.string.account_sc_row_sub)),
         SettingsFeature(stringResource(R.string.link_share_title)),
         SettingsFeature(stringResource(R.string.link_scan_title)),
         SettingsFeature(stringResource(R.string.blocked_title)),
@@ -1929,6 +1982,9 @@ private fun androidSettingsFeatures(page: Int): List<SettingsFeature> = when (pa
         SettingsFeature(stringResource(R.string.background_blur), stringResource(R.string.background_blur_hint), anchor = stringResource(R.string.background_image)),
         SettingsFeature(stringResource(R.string.background_blur_amount), anchor = stringResource(R.string.background_image)),
         SettingsFeature(stringResource(R.string.background_dim), anchor = stringResource(R.string.background_image)),
+        SettingsFeature(stringResource(R.string.background_player), stringResource(R.string.background_player_hint), anchor = stringResource(R.string.background_image)),
+        SettingsFeature(stringResource(R.string.background_player_blur), anchor = stringResource(R.string.background_image)),
+        SettingsFeature(stringResource(R.string.background_player_dim), anchor = stringResource(R.string.background_image)),
         SettingsFeature(stringResource(R.string.header_alpha)),
         SettingsFeature(stringResource(R.string.accent_custom)),
         SettingsFeature(stringResource(R.string.background_custom), stringResource(R.string.background_custom_hint)),
@@ -1954,7 +2010,8 @@ private fun androidSettingsFeatures(page: Int): List<SettingsFeature> = when (pa
     Sec.IMPORT -> listOf(
         SettingsFeature(stringResource(R.string.import_guide)),
         SettingsFeature(stringResource(R.string.import_link_title)),
-        SettingsFeature(stringResource(R.string.import_accounts)),
+        SettingsFeature(stringResource(R.string.import_file_title), stringResource(R.string.import_file_hint) + " txt csv m3u"),
+        SettingsFeature(stringResource(R.string.import_accounts), "VK ВК Yandex Spotify YouTube"),
     )
     Sec.NETWORK -> listOf(
         SettingsFeature(stringResource(R.string.storage_first), stringResource(R.string.storage_first_hint)),

@@ -130,6 +130,8 @@ private fun importError(code: String?): String = when (code) {
     "sp_token" -> stringResource(Res.string.import_err_sp_token)
     "sp_not_owned" -> stringResource(Res.string.import_err_sp_not_owned)
     "sp_forbidden" -> stringResource(Res.string.import_err_sp_forbidden)
+    "vk_token" -> stringResource(Res.string.import_err_vk_token)
+    "file" -> stringResource(Res.string.import_err_file)
     "nothing" -> stringResource(Res.string.import_err_nothing)
     "search" -> stringResource(Res.string.import_err_search)
     "unavailable", "parse", "empty" -> stringResource(Res.string.import_err_source)
@@ -215,19 +217,23 @@ private fun AccountCard(account: ExtAccount?) {
 }
 
 @Composable
-internal fun IosImportScreen(onSpotify: () -> Unit, onYouTube: () -> Unit, onYandex: () -> Unit) {
+internal fun IosImportScreen(onSpotify: () -> Unit, onYouTube: () -> Unit, onYandex: () -> Unit, onVk: () -> Unit) {
     val context = LocalAppContext.current
     var link by remember { mutableStateOf("") }
     var asPlaylist by remember { mutableStateOf(true) }
     var ytSimilar by remember { mutableStateOf(false) }
     var download by remember { mutableStateOf(true) }
+    var fileAsPlaylist by remember { mutableStateOf(true) }
+    var fileDownload by remember { mutableStateOf(true) }
+    val defaultFileName = stringResource(Res.string.import_file_default_name)
+    val fileErrorText = stringResource(Res.string.import_err_file)
     val kind = Importer.detect(link)
     val busy = Importer.busy
     Panel {
         Title(stringResource(Res.string.import_link_title))
         Hint(stringResource(Res.string.import_link_hint))
         GuideLink()
-        ImportField(link, { link = it.trim() }, "youtube.com/… · open.spotify.com/… · music.yandex.ru/…")
+        ImportField(link, { link = it.trim() }, "youtube.com/… · open.spotify.com/… · music.yandex.ru/… · vk.com/…")
         val collection = kind != null && Importer.isCollection(link)
         val ytDirect = kind == Importer.YOUTUBE && !ytSimilar
         if (link.isNotBlank()) {
@@ -235,6 +241,7 @@ internal fun IosImportScreen(onSpotify: () -> Unit, onYouTube: () -> Unit, onYan
                 val name = when (kind) {
                     Importer.YOUTUBE -> "YouTube"
                     Importer.SPOTIFY -> "Spotify"
+                    Importer.VK -> stringResource(Res.string.import_src_vk)
                     else -> stringResource(Res.string.import_src_yandex)
                 }
                 Title(stringResource(if (collection) Res.string.import_detected_playlist else Res.string.import_detected_track, name))
@@ -242,6 +249,7 @@ internal fun IosImportScreen(onSpotify: () -> Unit, onYouTube: () -> Unit, onYan
             when (kind) {
                 null -> ErrorText(stringResource(Res.string.import_kind_unknown))
                 Importer.YANDEX -> Hint(stringResource(Res.string.import_kind_yandex))
+                Importer.VK -> Hint(stringResource(Res.string.import_kind_vk))
             }
         }
         if (kind == Importer.YOUTUBE) {
@@ -271,6 +279,29 @@ internal fun IosImportScreen(onSpotify: () -> Unit, onYouTube: () -> Unit, onYan
                 Importer.YOUTUBE -> Importer.youtube(context, link, asPlaylist, ytSimilar, download)
                 Importer.SPOTIFY -> Importer.spotify(context, link, asPlaylist, download)
                 Importer.YANDEX -> Importer.yandex(context, link, Prefs.ymToken.ifBlank { null }, asPlaylist, download)
+                Importer.VK -> Importer.vk(context, link, Prefs.vkToken.ifBlank { null }, asPlaylist, download)
+            }
+        }
+        Spacer(Modifier.padding(bottom = 6.dp))
+    }
+    Panel {
+        Title(stringResource(Res.string.import_file_title))
+        Hint(stringResource(Res.string.import_file_hint))
+        Choice(stringResource(Res.string.import_dest_playlist_sc), fileAsPlaylist) { fileAsPlaylist = true }
+        Choice(stringResource(Res.string.import_as_downloads), !fileAsPlaylist) { fileAsPlaylist = false }
+        if (fileAsPlaylist) Toggle(stringResource(Res.string.import_download_all), "", fileDownload) { fileDownload = it }
+        WideButton(stringResource(Res.string.import_file_pick), enabled = !busy, primary = false) {
+            IosFiles.pick { bytes, name ->
+                val content = runCatching {
+                    val limited = if (bytes.size > TextListParser.MAX_CHARS) bytes.copyOf(TextListParser.MAX_CHARS) else bytes
+                    limited.decodeToString()
+                }.getOrNull()
+                if (content == null) {
+                    showToast(context, fileErrorText)
+                } else {
+                    val title = TextListParser.titleFromFileName(name, defaultFileName)
+                    Importer.textFile(context, title, content, fileAsPlaylist, fileDownload)
+                }
             }
         }
         Spacer(Modifier.padding(bottom = 6.dp))
@@ -297,6 +328,12 @@ internal fun IosImportScreen(onSpotify: () -> Unit, onYouTube: () -> Unit, onYan
             stringResource(Res.string.import_src_yandex),
             if (Prefs.ymToken.isNotBlank()) ExternalAccounts.yandex?.name ?: connected else none,
             onClick = onYandex,
+        )
+        IosRow(
+            Res.drawable.ic_user,
+            stringResource(Res.string.import_src_vk),
+            if (Prefs.vkToken.isNotBlank()) ExternalAccounts.vk?.name ?: connected else none,
+            onClick = onVk,
         )
     }
     Panel { Hint(stringResource(Res.string.import_limit_hint)) }
@@ -499,6 +536,116 @@ internal fun IosYandexAccount() {
             }
         }
         Hint(stringResource(Res.string.import_ym_note))
+        Spacer(Modifier.padding(bottom = 6.dp))
+    }
+    ImportProgress()
+}
+
+@Composable
+internal fun IosVkAccount() {
+    val context = LocalAppContext.current
+    val scope = rememberCoroutineScope()
+    val busy = Importer.busy
+    val linked = Prefs.vkToken.isNotBlank()
+    var download by remember { mutableStateOf(true) }
+    var token by remember { mutableStateOf("") }
+    var checking by remember { mutableStateOf(false) }
+    var rejected by remember { mutableStateOf(false) }
+    var awaitingVk by remember { mutableStateOf(false) }
+    var webLogin by remember { mutableStateOf(false) }
+    val doneText = stringResource(Res.string.import_vk_login_done)
+    val pasteFail = stringResource(Res.string.import_vk_paste_fail)
+
+    LaunchedEffect(linked) {
+        if (linked) rejected = ExternalAccounts.checkVk(Prefs.vkToken) == false
+    }
+
+    fun accept(t: String) {
+        if (checking) return
+        checking = true
+        rejected = false
+        scope.launch {
+            when (ExternalAccounts.checkVk(t)) {
+                false, null -> rejected = true
+                true -> {
+                    Prefs.changeVkToken(t)
+                    token = ""
+                    awaitingVk = false
+                    showToast(context, doneText)
+                }
+            }
+            checking = false
+        }
+    }
+
+    if (webLogin) {
+        VkLoginDialog(onDismiss = { webLogin = false }) { t ->
+            webLogin = false
+            token = t
+            accept(t)
+        }
+    }
+
+    Panel {
+        if (!linked) {
+            Hint(stringResource(Res.string.import_vk_steps))
+            ImportField(
+                token,
+                {
+                    token = VkAuth.tokenFrom(it.trim()) ?: it.trim()
+                    rejected = false
+                },
+                stringResource(Res.string.import_vk_token),
+                secret = true,
+                error = rejected,
+            )
+            if (rejected) ErrorText(stringResource(Res.string.import_err_vk_token))
+            WideButton(
+                when {
+                    checking -> stringResource(Res.string.import_acc_checking)
+                    token.isNotBlank() -> stringResource(Res.string.import_vk_use_token)
+                    else -> stringResource(Res.string.import_vk_auto)
+                },
+                enabled = !busy && !checking,
+            ) {
+                if (token.isNotBlank()) {
+                    accept(token)
+                } else {
+                    awaitingVk = false
+                    webLogin = true
+                }
+            }
+            WideButton(stringResource(Res.string.import_vk_login), enabled = !busy && !checking, primary = false) {
+                awaitingVk = true
+                openInBrowser(context, VkAuth.AUTH_URL)
+            }
+            if (awaitingVk) {
+                Hint(stringResource(Res.string.import_vk_browser_hint))
+                LinkText(stringResource(Res.string.import_vk_paste)) {
+                    val t = VkAuth.tokenFrom(UIPasteboard.generalPasteboard.string)
+                    if (t == null) {
+                        showToast(context, pasteFail)
+                    } else {
+                        token = t
+                        accept(t)
+                    }
+                }
+            }
+        } else {
+            AccountCard(ExternalAccounts.vk)
+            if (rejected) ErrorText(stringResource(Res.string.import_err_vk_token))
+            Toggle(stringResource(Res.string.import_download_all), "", download) { download = it }
+            WideButton(stringResource(Res.string.import_vk_likes), enabled = !busy) {
+                Importer.vk(context, null, Prefs.vkToken, true, download)
+            }
+            WideButton(stringResource(Res.string.import_acc_forget), enabled = !busy, primary = false) {
+                Prefs.changeVkToken("")
+                VkAuth.forget()
+                ExternalAccounts.forget(ExternalAccounts.VK)
+                rejected = false
+            }
+        }
+        Hint(stringResource(Res.string.import_vk_note))
         Spacer(Modifier.padding(bottom = 6.dp))
     }
     ImportProgress()

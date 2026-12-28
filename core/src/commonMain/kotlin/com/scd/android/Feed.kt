@@ -30,7 +30,11 @@ object WaveState {
     suspend fun more(): List<Track> = withContext(Dispatchers.Main) {
         WaveFeedback.flush(cursor)?.let { cursor = it }
         val known = tracks.map { it.urn }.toHashSet()
-        fun usable(list: List<Track>) = list.filter { (!it.unavailable || Prefs.playBlocked) && it.urn !in known }.distinctBy { it.urn }
+        fun usable(list: List<Track>) = list.filter {
+            (!it.unavailable || Prefs.playBlocked) &&
+                it.urn !in known &&
+                (!Prefs.waveHideLiked || !Likes.isLiked(it.urn))
+        }.distinctBy { it.urn }
         var fresh = emptyList<Track>()
         for (attempt in 0 until 4) {
             val batch = when (attempt) {
@@ -80,7 +84,10 @@ object WaveState {
                 }
                 val (batch, next) = Api.waveTracks(null)
                 if (batch.isEmpty() && tracks.isNotEmpty()) return@launch
-                val playable = batch.filter { !it.unavailable || Prefs.playBlocked }
+                val playable = batch.filter {
+                    (!it.unavailable || Prefs.playBlocked) &&
+                        (!Prefs.waveHideLiked || !Likes.isLiked(it.urn))
+                }
                 if (playable.size < batch.size) {
                     Logs.add("wave", "hidden blocked: ${batch.size - playable.size} of ${batch.size}")
                 }
@@ -103,7 +110,10 @@ object WaveState {
         AppScope.scope.launch(Dispatchers.Main) {
             try {
                 val (batch, next) = Api.waveTracks(null)
-                val fresh = batch.distinctBy { it.urn }.filter { !it.unavailable || Prefs.playBlocked }
+                val fresh = batch.distinctBy { it.urn }.filter {
+                    (!it.unavailable || Prefs.playBlocked) &&
+                        (!Prefs.waveHideLiked || !Likes.isLiked(it.urn))
+                }
                 if (fresh.isEmpty()) return@launch
                 WaveFeedback.own(fresh)
                 tracks = fresh
