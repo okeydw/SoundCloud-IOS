@@ -68,11 +68,21 @@ object Prefs {
         private set
     var batterySaver by mutableStateOf(false)
         private set
+    var oledPureBlack by mutableStateOf(false)
+        private set
+    var oledIdleDim by mutableStateOf(false)
+        private set
+    var oledPixelShift by mutableStateOf(false)
+        private set
     var autoBatterySaver by mutableStateOf(false)
         private set
     var waveHideLiked by mutableStateOf(false)
         private set
-    var soundprintExpanded by mutableStateOf(true)
+    var waveImmersive by mutableStateOf(false)
+        private set
+    var waveGenres by mutableStateOf<Set<String>>(emptySet())
+        private set
+    var waveLanguages by mutableStateOf<Set<String>>(emptySet())
         private set
     var language by mutableStateOf("system")
         private set
@@ -313,9 +323,14 @@ object Prefs {
         autoOffline = sp.getBoolean("auto_offline", true)
         batterySaver = sp.getBoolean("battery_saver", false)
         autoBatterySaver = sp.getBoolean("auto_battery_saver", false)
+        oledPureBlack = sp.getBoolean("oled_pure_black", false)
+        oledIdleDim = sp.getBoolean("oled_idle_dim", false)
+        oledPixelShift = sp.getBoolean("oled_pixel_shift", false)
         BatterySaver.refreshFast(manual = batterySaver, auto = autoBatterySaver)
         waveHideLiked = sp.getBoolean("wave_hide_liked", false)
-        soundprintExpanded = sp.getBoolean("soundprint_expanded", true)
+        waveImmersive = sp.getBoolean("wave_immersive", false)
+        waveGenres = sp.getString("wave_genres", "").orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+        waveLanguages = sp.getString("wave_languages", "").orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
         language = sp.getString("language", "system") ?: "system"
         hideTitleArtists = sp.getBoolean("hide_title_artists", true)
         videoOrder = VideoCovers.order(sp.getString("video_kind_order", null))
@@ -361,7 +376,18 @@ object Prefs {
         hqStreaming = streamQuality != QUALITY_SQ
         playback = globalPlayback()
         playbackBeforeTrack = playback
-        themeFontPath = sp.getString("theme_font_path", null)?.takeIf { fileExists(it) }
+        val rawFontPath = sp.getString("theme_font_path", null)
+        val resolvedFontPath = rawFontPath?.let { p ->
+            when {
+                fileExists(p) -> p
+                Dirs.ready -> "${Dirs.sub("fonts")}/${p.substringAfterLast('/')}".takeIf(::fileExists)
+                else -> null
+            }
+        }
+        if (resolvedFontPath != null && resolvedFontPath != rawFontPath) {
+            sp.edit().putString("theme_font_path", resolvedFontPath).apply()
+        }
+        themeFontPath = resolvedFontPath
         themeFontName = if (themeFontPath != null) sp.getString("theme_font_name", "") ?: "" else ""
         apiStar = sp.getBoolean("api_star", true)
         anonFallback = sp.getBoolean("anon_fallback", true)
@@ -1273,6 +1299,7 @@ object Prefs {
 
     fun changeVideoArtwork(value: Boolean) {
         videoArtwork = value
+        TrackClipControl.onGlobalVideoArtworkChanged()
         sp.edit().putBoolean("video_artwork", value).apply()
     }
 
@@ -1360,8 +1387,15 @@ object Prefs {
 
     fun changeAutoOffline(value: Boolean) {
         autoOffline = value
+        val clearAuto = !value && offline && !offlineManual
+        if (clearAuto) {
+            offline = false
+            HistoryOutbox.kick()
+        }
         Health.kick()
-        sp.edit().putBoolean("auto_offline", value).apply()
+        val edit = sp.edit().putBoolean("auto_offline", value)
+        if (clearAuto) edit.putBoolean("offline", false)
+        edit.apply()
     }
 
     fun changeBatterySaver(value: Boolean) {
@@ -1376,6 +1410,21 @@ object Prefs {
         sp.edit().putBoolean("auto_battery_saver", value).apply()
     }
 
+    fun changeOledPureBlack(value: Boolean) {
+        oledPureBlack = value
+        sp.edit().putBoolean("oled_pure_black", value).apply()
+    }
+
+    fun changeOledIdleDim(value: Boolean) {
+        oledIdleDim = value
+        sp.edit().putBoolean("oled_idle_dim", value).apply()
+    }
+
+    fun changeOledPixelShift(value: Boolean) {
+        oledPixelShift = value
+        sp.edit().putBoolean("oled_pixel_shift", value).apply()
+    }
+
     fun recognizeHistoryRaw(): String =
         if (::sp.isInitialized) sp.getString("recognize_history", "") ?: "" else ""
 
@@ -1388,8 +1437,19 @@ object Prefs {
         sp.edit().putBoolean("wave_hide_liked", value).apply()
     }
 
-    fun changeSoundprintExpanded(value: Boolean) {
-        soundprintExpanded = value
-        sp.edit().putBoolean("soundprint_expanded", value).apply()
+    fun changeWaveImmersive(value: Boolean) {
+        waveImmersive = value
+        sp.edit().putBoolean("wave_immersive", value).apply()
     }
+
+    fun changeWaveGenres(value: Set<String>) {
+        waveGenres = value
+        sp.edit().putString("wave_genres", value.sorted().joinToString(",")).apply()
+    }
+
+    fun changeWaveLanguages(value: Set<String>) {
+        waveLanguages = value
+        sp.edit().putString("wave_languages", value.sorted().joinToString(",")).apply()
+    }
+
 }

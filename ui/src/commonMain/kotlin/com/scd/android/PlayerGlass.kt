@@ -3,6 +3,7 @@ package com.scd.android
 import com.scd.android.res.*
 import org.jetbrains.compose.resources.DrawableResource
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
@@ -77,6 +78,8 @@ import sh.calvin.reorderable.rememberReorderableLazyListState
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
 
 @Composable
 fun PlayerGlass(controller: QueuePlayer, onClose: () -> Unit) {
@@ -102,6 +105,7 @@ fun PlayerGlass(controller: QueuePlayer, onClose: () -> Unit) {
     var showOutput by remember { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
     var showQueue by remember { mutableStateOf(false) }
+    var showComments by remember { mutableStateOf(false) }
     var picking by remember { mutableStateOf<Track?>(null) }
     var artistChoices by remember(urn) { mutableStateOf<List<TrackArtistLink>?>(null) }
     val dragY = remember { Animatable(0f) }
@@ -119,6 +123,7 @@ fun PlayerGlass(controller: QueuePlayer, onClose: () -> Unit) {
     PreloadQueueArtwork(upcomingQueueArt, 40.dp)
     val swipe = rememberTrackSwipeFade(preview)
     val heart = remember(urn) { Animatable(0f) }
+    val superHeart = remember(urn) { Animatable(0f) }
 
     PlatformBackHandler(onBack = onClose)
 
@@ -152,47 +157,64 @@ fun PlayerGlass(controller: QueuePlayer, onClose: () -> Unit) {
     }
     fun currentTrack(): Track? = fullTrack?.takeIf { it.urn == urn } ?: controller.currentTrack
 
+    val pureBlack = OledGuard.pureBlackActive(p.dark, Prefs.oledPureBlack)
+    val oled = rememberOledPlayerState(
+        active = !showLyrics && !showEq && !showMenu && !showQueue && !showSleep &&
+            !showTogether && !showOutput && artistChoices == null && picking == null,
+    )
+    val oledBgAlpha by animateFloatAsState(if (oled.idleDimmed) 1f else 0f, tween(600), label = "oledBg")
+    val oledSecAlpha by animateFloatAsState(if (oled.idleDimmed) OledGuard.IDLE_SECONDARY_ALPHA else 1f, tween(600), label = "oledSec")
+    val oledPriAlpha by animateFloatAsState(if (oled.idleDimmed) OledGuard.IDLE_PRIMARY_ALPHA else 1f, tween(600), label = "oledPri")
+
     Box(
         Modifier
             .fillMaxSize()
+            .oledTouchReset(oled.onTouch)
             .offset { IntOffset(0, dragY.value.roundToInt().coerceAtLeast(0)) }
             .clipToBounds()
             .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) {},
     ) {
         val showPlayerBg = Prefs.playerBackgroundImage
-        val playerArtTint = p.dark && p.bgColors == null && (!showPlayerBg || Prefs.backgroundImage == null)
-        if (backgroundClip) {
-            TrackCoverPager(swipe, preview, Modifier.fillMaxSize(), currentTrack()) { md ->
-                ImmersiveBackdrop(md.visibleArtModel())
-            }
-            ImmersiveVeil()
-        } else if (immersive) {
-            TrackCoverPager(swipe, preview, Modifier.fillMaxSize(), currentTrack(), zoom = 108, playVideo = false) { md ->
-                ImmersiveBackdrop(md.visibleArtModel())
-            }
-            ImmersiveVeil()
-        } else ArtBackdrop(
-            glow = artColor,
-            showBackgroundImage = showPlayerBg,
-            backgroundBlurRadiusOverride = Prefs.effectivePlayerBgBlurRadius,
-            backgroundDimOverride = Prefs.effectivePlayerBgDim,
-            active = !showLyrics,
-        )
-        if (backgroundClip || immersive || playerArtTint) Box(
-            Modifier.fillMaxSize().drawWithCache {
-                val center = Offset(size.width * 0.5f, size.height * 0.3f)
-                val radius = size.width * 0.9f
-                val brush = Brush.radialGradient(
-                    listOf(glow.copy(alpha = if (p.dark) 0.32f else 0.18f), Color.Transparent),
-                    center = center,
-                    radius = radius,
-                )
-                onDrawBehind {
-                    drawCircle(brush, radius = radius, center = center)
+        val playerArtTint = p.dark && !pureBlack && p.bgColors == null && (!showPlayerBg || Prefs.backgroundImage == null)
+        val playerHaze = if (fx.blur && !pureBlack) remember { HazeState() } else null
+        Box(Modifier.fillMaxSize().then(if (playerHaze != null) Modifier.hazeSource(playerHaze) else Modifier)) {
+            if (backgroundClip) {
+                TrackCoverPager(swipe, preview, Modifier.fillMaxSize(), currentTrack()) { md ->
+                    ImmersiveBackdrop(md.visibleArtModel())
                 }
-            },
-        )
+                ImmersiveVeil()
+            } else if (immersive) {
+                TrackCoverPager(swipe, preview, Modifier.fillMaxSize(), currentTrack(), zoom = 108, playVideo = false) { md ->
+                    ImmersiveBackdrop(md.visibleArtModel())
+                }
+                ImmersiveVeil()
+            } else ArtBackdrop(
+                glow = artColor,
+                showBackgroundImage = showPlayerBg,
+                backgroundBlurRadiusOverride = Prefs.effectivePlayerBgBlurRadius,
+                backgroundDimOverride = Prefs.effectivePlayerBgDim,
+                active = !showLyrics,
+            )
+            if (backgroundClip || immersive || playerArtTint) Box(
+                Modifier.fillMaxSize().drawWithCache {
+                    val center = Offset(size.width * 0.5f, size.height * 0.3f)
+                    val radius = size.width * 0.9f
+                    val brush = Brush.radialGradient(
+                        listOf(glow.copy(alpha = if (p.dark) 0.32f else 0.18f), Color.Transparent),
+                        center = center,
+                        radius = radius,
+                    )
+                    onDrawBehind {
+                        drawCircle(brush, radius = radius, center = center)
+                    }
+                },
+            )
+            if (oledBgAlpha > 0f) {
+                Box(Modifier.fillMaxSize().graphicsLayer { alpha = oledBgAlpha }.background(Color.Black))
+            }
+        }
 
+        androidx.compose.runtime.CompositionLocalProvider(LocalBackdropHaze provides playerHaze) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
         val bars = with(density) {
             (WindowInsets.statusBars.getTop(this) + WindowInsets.navigationBars.getBottom(this)).toDp()
@@ -202,6 +224,10 @@ fun PlayerGlass(controller: QueuePlayer, onClose: () -> Unit) {
         Column(
             Modifier
                 .fillMaxSize()
+                .graphicsLayer {
+                    translationX = oled.shiftXdp.dp.toPx()
+                    translationY = oled.shiftYdp.dp.toPx()
+                }
                 .windowInsetsPadding(WindowInsets.statusBars)
                 .windowInsetsPadding(WindowInsets.navigationBars)
                 .pointerInput(Unit) {
@@ -226,7 +252,7 @@ fun PlayerGlass(controller: QueuePlayer, onClose: () -> Unit) {
                 }
                 .padding(horizontal = 16.dp),
         ) {
-            Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp).graphicsLayer { alpha = oledSecAlpha }, verticalAlignment = Alignment.CenterVertically) {
                 IconOrb(Res.drawable.ic_chevron_down, stringResource(Res.string.cd_close), modifier = Modifier.artworkHalo(immersive, p.text), size = 48.dp, onClick = onClose)
                 Column(
                     Modifier
@@ -249,7 +275,7 @@ fun PlayerGlass(controller: QueuePlayer, onClose: () -> Unit) {
 
             Spacer(Modifier.weight(0.6f))
 
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxWidth().graphicsLayer { alpha = oledPriAlpha }, contentAlignment = Alignment.Center) {
                 Box(
                     Modifier
                         .then(if (immersive) Modifier.fillMaxWidth().height(artSide) else Modifier.size(artSide))
@@ -267,15 +293,42 @@ fun PlayerGlass(controller: QueuePlayer, onClose: () -> Unit) {
                             )
                         }
                         .pointerInput(urn) {
-                            detectTapGestures(onDoubleTap = {
-                                val t = currentTrack()?.takeUnless { it.external } ?: return@detectTapGestures
-                                scope.launch { if (!Likes.isLiked(t.urn)) Likes.toggle(t) }
-                                scope.launch {
-                                    heart.snapTo(0f)
-                                    heart.animateTo(1f, tween(650, easing = EaseApple))
-                                    heart.animateTo(0f, tween(300))
-                                }
-                            })
+                            detectMultiTapGestures(
+                                onDoubleTap = {
+                                    val t = currentTrack()?.takeUnless { it.external } ?: return@detectMultiTapGestures
+                                    scope.launch { if (!Likes.isLiked(t.urn)) Likes.toggle(t) }
+                                    scope.launch {
+                                        heart.snapTo(0f)
+                                        heart.animateTo(1f, tween(650, easing = EaseApple))
+                                        heart.animateTo(0f, tween(300))
+                                    }
+                                },
+                                onTripleTap = {
+                                    val t = currentTrack()?.takeUnless { it.external } ?: return@detectMultiTapGestures
+                                    scope.launch {
+                                        superHeart.snapTo(0f)
+                                        superHeart.animateTo(1f, tween(650, easing = EaseApple))
+                                        superHeart.animateTo(0f, tween(300))
+                                    }
+                                    scope.launch {
+                                        val msgRes = when {
+                                            Prefs.offline -> Res.string.offline_mode_on
+                                            Likes.isSuperliked(t.urn) -> null
+                                            else -> try {
+                                                if (Likes.setSuperlike(t, true)) Res.string.superliked else Res.string.superlike_failed
+                                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                                throw e
+                                            } catch (e: Exception) {
+                                                if (e is ApiHttpException && e.serviceCode == "superlike_limit_reached") Res.string.superlike_limit
+                                                else Res.string.superlike_failed
+                                            }
+                                        }
+                                        if (msgRes != null) {
+                                            showToast(context, text(msgRes))
+                                        }
+                                    }
+                                },
+                            )
                         },
                 ) {
                     if (!immersive && showCover) {
@@ -298,21 +351,34 @@ fun PlayerGlass(controller: QueuePlayer, onClose: () -> Unit) {
                                 scaleY = s
                             },
                     )
+                    Icon(
+                        painterResource(Res.drawable.ic_superlike),
+                        null,
+                        tint = Color(0xFFFFB800),
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .size(96.dp)
+                            .graphicsLayer {
+                                alpha = superHeart.value
+                                val s = 0.6f + 0.6f * superHeart.value
+                                scaleX = s
+                                scaleY = s
+                            },
+                    )
                 }
             }
 
             Spacer(Modifier.weight(0.5f))
 
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.graphicsLayer { alpha = oledPriAlpha }, verticalAlignment = Alignment.CenterVertically) {
                 SlidingTrack(swipe, preview.current, Modifier.weight(1f)) { md ->
                   Column {
                     val artistTrack = if (swipe.window == null || md === swipe.window?.current) currentTrack() else null
-                    Text(
-                        artistTrack?.takeIf { it.enrichment != null || it.publisher_metadata != null }?.displayTitle ?: md.displayTitle,
+                    MarqueeFadeText(
+                        text = artistTrack?.takeIf { it.enrichment != null || it.publisher_metadata != null }?.displayTitle ?: md.displayTitle,
                         style = GlassType.title.overArtwork(immersive, p.text),
                         color = p.text,
-                        maxLines = 1,
-                        modifier = Modifier.basicMarquee(),
+                        modifier = Modifier.fillMaxWidth(),
                     )
                     Spacer(Modifier.height(4.dp))
                     if (artistTrack != null) {
@@ -353,50 +419,57 @@ fun PlayerGlass(controller: QueuePlayer, onClose: () -> Unit) {
             }
 
             Spacer(Modifier.height(14.dp))
-            PlayerChips(urn, currentTrack(), offlineQuality, onDownload = { currentTrack()?.let { Downloads.enqueue(context, listOf(it)) } })
+            Box(Modifier.graphicsLayer { alpha = oledSecAlpha }) {
+                PlayerChips(urn, currentTrack(), offlineQuality, onDownload = { currentTrack()?.let { Downloads.enqueue(context, listOf(it)) } })
+            }
             Spacer(Modifier.height(14.dp))
 
             val samples = rememberWaveSamples(urn, NowPlaying.waveformUrl ?: fullTrack?.waveform_url, 72)
-            Waveform(
-                samples = samples,
-                progress = {
-                    val d = effectiveDuration()
-                    if (d > 0) NowPlaying.position.toFloat() / d else 0f
-                },
-                height = 52.dp,
-                reflection = fx.reflection,
-                onSeek = if (Together.isGuest) null else { f -> seekFraction(f) },
-            )
-            TimeRow(apiDuration, immersive)
+            Column(Modifier.graphicsLayer { alpha = oledPriAlpha }) {
+                Waveform(
+                    samples = samples,
+                    progress = {
+                        val d = effectiveDuration()
+                        if (d > 0) NowPlaying.position.toFloat() / d else 0f
+                    },
+                    height = 52.dp,
+                    reflection = fx.reflection,
+                    onSeek = if (Together.isGuest) null else { f -> seekFraction(f) },
+                )
+                TimeRow(apiDuration, immersive)
 
-            Spacer(Modifier.height(10.dp))
-            if (Together.isGuest) {
-                GlassChip(stringResource(Res.string.together_you_guest), icon = Res.drawable.ic_lock)
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(10.dp))
+                if (Together.isGuest) {
+                    GlassChip(stringResource(Res.string.together_you_guest), icon = Res.drawable.ic_lock)
+                    Spacer(Modifier.height(8.dp))
+                }
+                Transport(controller, immersive)
             }
-            Transport(controller, immersive)
             Spacer(Modifier.weight(0.4f))
             Spacer(Modifier.height(12.dp))
 
-            BottomDock(
-                lyrics = !Prefs.offline || urn?.startsWith("youtube:tracks:") == true,
-                radioBusy = Playback.radioBusy,
-                eqOn = Prefs.eqEnabled || SpeedPitch.active,
-                disliked = urn != null && Dislikes.isDisliked(urn),
-                onLyrics = { showLyrics = true },
-                onRadio = {
-                    val seed = currentTrack() ?: return@BottomDock
-                    showToast(context, text(Res.string.radio_starting))
-                    Playback.startTrackRadio(controller, seed) { added ->
-                        if (added == 0) showToast(context, text(Res.string.radio_failed))
-                    }
-                },
-                onEq = { showEq = true },
-                onDislike = {
-                    currentTrack()?.let { t -> scope.launch { if (Dislikes.toggle(t)) controller.next() } }
-                },
-            )
+            Box(Modifier.graphicsLayer { alpha = oledSecAlpha }) {
+                BottomDock(
+                    lyrics = !Prefs.offline || urn?.startsWith("youtube:tracks:") == true,
+                    radioBusy = Playback.radioBusy,
+                    eqOn = Prefs.eqEnabled || SpeedPitch.active,
+                    disliked = urn != null && Dislikes.isDisliked(urn),
+                    onLyrics = { showLyrics = true },
+                    onRadio = {
+                        val seed = currentTrack() ?: return@BottomDock
+                        showToast(context, text(Res.string.radio_starting))
+                        Playback.startTrackRadio(controller, seed) { added ->
+                            if (added == 0) showToast(context, text(Res.string.radio_failed))
+                        }
+                    },
+                    onEq = { showEq = true },
+                    onDislike = {
+                        currentTrack()?.let { t -> scope.launch { if (Dislikes.toggle(t)) controller.next() } }
+                    },
+                )
+            }
             Spacer(Modifier.height(10.dp))
+        }
         }
         }
     }
@@ -407,6 +480,12 @@ fun PlayerGlass(controller: QueuePlayer, onClose: () -> Unit) {
             SheetAction(Res.drawable.ic_music, stringResource(Res.string.queue)) {
                 showMenu = false
                 showQueue = true
+            }
+            if (!Prefs.offline && urn != null && isScUrn(urn)) {
+                SheetAction(Res.drawable.ic_comment, stringResource(Res.string.comments_title)) {
+                    showMenu = false
+                    showComments = true
+                }
             }
             if (!Prefs.offline || Together.room != null) {
                 SheetAction(Res.drawable.ic_together, stringResource(Res.string.together_title)) {
@@ -499,6 +578,14 @@ fun PlayerGlass(controller: QueuePlayer, onClose: () -> Unit) {
     if (showTogether) TogetherDialog { showTogether = false }
     if (showSleep) SleepTimerSheet { showSleep = false }
     if (showOutput) PlatformOutputDialog(onDismiss = { showOutput = false })
+    if (showComments && urn != null && isScUrn(urn)) {
+        TrackCommentsSheet(
+            urn = urn,
+            title = NowPlaying.title,
+            onSeek = { ms -> controller.seekTo(ms) },
+            onDismiss = { showComments = false },
+        )
+    }
 }
 
 @Composable
@@ -544,6 +631,7 @@ private fun PlayerChips(urn: String?, track: Track?, offlineQuality: String?, on
         if (StreamStatus.isProtected(urn)) {
             GlassChip(stringResource(Res.string.stream_protected), icon = Res.drawable.ic_lock, iconTint = p.text2)
         }
+        TrackClipChip(urn = urn, track = track, glass = true)
     }
 }
 
@@ -698,7 +786,7 @@ private fun androidx.compose.foundation.layout.RowScope.DockAction(
 private data class QueueRowEntry(val uid: String, val index: Int, val track: Track)
 
 @Composable
-private fun QueueSheet(controller: QueuePlayer, onDismiss: () -> Unit) {
+internal fun QueueSheet(controller: QueuePlayer, onDismiss: () -> Unit) {
     val p = LocalGlass.current
     val haptic = LocalHapticFeedback.current
     val guest = Together.isGuest

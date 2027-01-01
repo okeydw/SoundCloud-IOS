@@ -4,7 +4,8 @@ import com.scd.android.res.*
 import org.jetbrains.compose.resources.DrawableResource
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.animateFloat
@@ -21,7 +22,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -32,8 +32,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -60,16 +64,16 @@ import androidx.compose.ui.unit.sp
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlin.math.abs
-import kotlin.math.roundToInt
 
 @Composable
-fun Modifier.dockGlass(shape: Shape, haze: HazeState?): Modifier {
+fun Modifier.dockGlass(shape: Shape, haze: HazeState?, shadow: Boolean = true): Modifier {
     val p = LocalGlass.current
     val fx = LocalFx.current
-    val base = (if (fx.glow) softShadow(shape, 20.dp, Color.Black.copy(alpha = if (p.dark) 0.5f else 0.16f), 6.dp) else this).clip(shape)
+    val base = (if (shadow && fx.glow) softShadow(shape, 20.dp, Color.Black.copy(alpha = if (p.dark) 0.5f else 0.16f), 6.dp) else this).clip(shape)
     return if (haze != null && fx.blur) {
         base
             .hazeEffect(haze) {
@@ -79,9 +83,9 @@ fun Modifier.dockGlass(shape: Shape, haze: HazeState?): Modifier {
                 tints = listOf(HazeTint(p.bg.copy(alpha = if (p.dark) 0.45f else 0.55f)))
                 noiseFactor = 0.04f
             }
-            .glass(shape, p, shadow = 0.dp)
+            .glass(shape, p, shadow = 0.dp, blur = false)
     } else {
-        base.background(p.scrim).glass(shape, p, shadow = 0.dp)
+        base.background(p.scrim).glass(shape, p, shadow = 0.dp, blur = false)
     }
 }
 
@@ -98,11 +102,20 @@ fun LiquidPillDock(
     val fx = LocalFx.current
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
-    val drag = remember { Animatable(0f) }
     val playing = NowPlaying.isPlaying
     val shape = RoundedCornerShape(24.dp)
     val preview = rememberQueuePreview(controller)
     val swipe = rememberTrackSwipeFade(preview)
+    val currentPreview by rememberUpdatedState(preview)
+    val currentController by rememberUpdatedState(controller)
+    val currentOnOpen by rememberUpdatedState(onOpen)
+    var dragPx by remember { mutableFloatStateOf(0f) }
+    var dragJob by remember { mutableStateOf<Job?>(null) }
+    LaunchedEffect(urn) {
+        dragJob?.cancel()
+        dragJob = null
+        dragPx = 0f
+    }
     val spin = if (playing && videoVisible && fx.idle && fx.dockSpin) {
         rememberInfiniteTransition(label = "dockSpin").animateFloat(0f, 360f, infiniteRepeatable(tween(6000, easing = LinearEasing)), label = "spin")
     } else null
@@ -111,50 +124,59 @@ fun LiquidPillDock(
         modifier
             .fillMaxWidth()
             .height(68.dp)
-            .offset { IntOffset(drag.value.roundToInt(), 0) }
-            .drawWithCache {
-                val glowBrush = if (fx.glow) {
-                    Brush.radialGradient(
-                        listOf(p.glowStrong.copy(alpha = 0.5f), Color.Transparent),
-                        center = Offset(size.width * 0.82f, size.height * 0.9f),
-                        radius = size.width * 0.45f,
-                    )
-                } else null
-                val cr = CornerRadius(24.dp.toPx())
-                val top = Offset(0f, size.height * 0.35f)
-                onDrawBehind {
-                    if (glowBrush != null) {
-                        drawRoundRect(glowBrush, topLeft = top, size = size, cornerRadius = cr)
-                    }
-                }
-            }
-            .dockGlass(shape, haze)
-            .pointerInput(urn, preview) {
+            .pointerInput(urn) {
                 val threshold = with(density) { 80.dp.toPx() }
+                val maxDrag = with(density) { 120.dp.toPx() }
+                val slop = viewConfiguration.touchSlop
                 var total = Offset.Zero
+                var axis = 0
                 detectDragGestures(
-                    onDragStart = { total = Offset.Zero; swipe.begin(preview, threshold) },
+                    onDragStart = {
+                        dragJob?.cancel()
+                        dragJob = null
+                        total = Offset.Zero
+                        axis = 0
+                    },
                     onDragEnd = {
-                        if (total.y < -threshold / 2 && abs(total.y) > abs(total.x)) {
-                            swipe.cancel()
-                            onOpen()
-                        } else swipe.finish(controller)
-                        scope.launch { drag.animateTo(0f, tween(380, easing = EaseApple)) }
+                        if (axis == 2 && total.y < -threshold / 2f) {
+                            currentOnOpen()
+                        } else if (axis == 1) {
+                            swipe.finish(currentController)
+                            val from = dragPx
+                            dragJob = scope.launch {
+                                animate(from, 0f, animationSpec = tween(320, easing = EaseApple)) { v, _ -> dragPx = v }
+                            }
+                        }
                     },
                     onDragCancel = {
-                        swipe.cancel()
-                        scope.launch { drag.animateTo(0f, tween(380, easing = EaseApple)) }
+                        if (axis == 1) {
+                            swipe.cancel()
+                            val from = dragPx
+                            dragJob = scope.launch {
+                                animate(from, 0f, animationSpec = tween(320, easing = EaseApple)) { v, _ -> dragPx = v }
+                            }
+                        }
                     },
                     onDrag = { change, amount ->
                         change.consume()
                         total += amount
-                        if (abs(total.x) > abs(total.y)) {
+                        if (axis == 0 && (abs(total.x) > slop || abs(total.y) > slop)) {
+                            axis = if (abs(total.x) >= abs(total.y)) 1 else 2
+                            if (axis == 1) swipe.begin(currentPreview, threshold, threshold, maxDrag)
+                        }
+                        if (axis == 1) {
                             swipe.drag(amount.x)
-                            scope.launch { drag.snapTo(swipe.distance * 0.6f) }
+                            dragPx = (swipe.distance * 0.55f).coerceIn(-maxDrag * 0.55f, maxDrag * 0.55f)
                         }
                     },
                 )
-            }
+            },
+    ) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .graphicsLayer { translationX = dragPx }
+            .dockGlass(shape, haze, shadow = false)
             .pressable(onClick = onOpen),
     ) {
         if (fx.glow) {
@@ -194,9 +216,10 @@ fun LiquidPillDock(
             }
             if (isScUrn(urn)) {
                 val liked = Likes.isLiked(urn)
+                val superliked = Likes.isSuperliked(urn)
                 Box(
                     Modifier
-                        .size(40.dp)
+                        .size(44.dp)
                         .clip(CircleShape)
                         .pressable {
                             controller?.currentTrack?.let { t -> scope.launch { Likes.toggle(t) } }
@@ -204,10 +227,22 @@ fun LiquidPillDock(
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        painterResource(if (liked) Res.drawable.ic_heart_filled else Res.drawable.ic_heart),
-                        stringResource(if (liked) Res.string.notif_unlike else Res.string.notif_like),
+                        painterResource(
+                            when {
+                                superliked -> Res.drawable.ic_superlike
+                                liked -> Res.drawable.ic_heart_filled
+                                else -> Res.drawable.ic_heart
+                            },
+                        ),
+                        stringResource(
+                            when {
+                                superliked -> Res.string.superliked
+                                liked -> Res.string.notif_unlike
+                                else -> Res.string.notif_like
+                            },
+                        ),
                         tint = if (liked) p.accent else p.text2,
-                        modifier = Modifier.size(22.dp),
+                        modifier = Modifier.size(26.dp),
                     )
                 }
             }
@@ -223,6 +258,7 @@ fun LiquidPillDock(
                 .fillMaxWidth()
                 .height(2.5.dp),
         )
+    }
     }
 }
 
@@ -281,21 +317,31 @@ fun FloatingTabDock(
             .padding(6.dp),
     ) {
         val tabWidth = maxWidth / tabs.size
-        val pillX by animateDpAsState(tabWidth * selected, tween(if (fx.motion) 420 else 0, easing = EaseApple), label = "pill")
+        val pillIndex = animateFloatAsState(selected.toFloat(), tween(if (fx.motion) 500 else 0, easing = EaseApple), label = "pill")
         Box(
             Modifier
-                .offset(x = pillX)
+                .graphicsLayer { translationX = size.width * pillIndex.value }
                 .width(tabWidth)
                 .fillMaxHeight()
-                .then(if (fx.glow) Modifier.softShadow(RoundedCornerShape(20.dp), 10.dp, p.accent.copy(alpha = 0.32f)) else Modifier)
+                .then(if (fx.glow) Modifier.softShadow(RoundedCornerShape(20.dp), 12.dp, p.accent.copy(alpha = 0.45f)) else Modifier)
                 .clip(RoundedCornerShape(20.dp))
                 .background(
                     Brush.verticalGradient(
-                        if (fx.glow) listOf(p.fillTop, p.glow.copy(alpha = p.glow.alpha * 0.55f))
+                        if (fx.glow) listOf(p.glowStrong, p.glow.copy(alpha = 0.05f))
                         else listOf(p.fillTop, p.fillBottom),
                     ),
                 )
-                .border(0.75.dp, if (fx.glow) p.accent.copy(alpha = 0.36f) else p.borderHi, RoundedCornerShape(20.dp)),
+                .drawWithCache {
+                    val r = 22.dp.toPx() * 1.3f
+                    val center = Offset(size.width / 2f, 18.dp.toPx())
+                    val brush = if (fx.glow) {
+                        Brush.radialGradient(listOf(p.accent.copy(alpha = 0.55f), Color.Transparent), center = center, radius = r)
+                    } else null
+                    onDrawBehind {
+                        if (brush != null) drawCircle(brush, radius = r, center = center)
+                    }
+                }
+                .border(0.75.dp, if (fx.glow) p.accent.copy(alpha = 0.45f) else p.borderHi, RoundedCornerShape(20.dp)),
         )
         Row(Modifier.fillMaxSize()) {
             tabs.forEachIndexed { i, tab ->
@@ -315,15 +361,6 @@ fun FloatingTabDock(
                         tint = if (active) p.text else p.text2,
                         modifier = Modifier
                             .size(22.dp)
-                            .drawWithCache {
-                                val r = size.minDimension * 1.25f
-                                val brush = if (active && fx.glow) {
-                                    Brush.radialGradient(listOf(p.accent.copy(alpha = 0.38f), Color.Transparent), radius = r)
-                                } else null
-                                onDrawBehind {
-                                    if (brush != null) drawCircle(brush, radius = r)
-                                }
-                            }
                             .graphicsLayer { alpha = if (active) 1f else 0.85f },
                     )
                     Spacer(Modifier.height(2.dp))

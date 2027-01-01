@@ -169,6 +169,7 @@ object Endpoints {
     private suspend fun volume(node: String): Volume = withContext(IoDispatcher) {
         val req = HttpRequest(
             "https://${hostOf(node)}/probe?bytes=$PROBE_BYTES",
+            headers = listOf(PROBE_HEADER to "1"),
             profile = HttpProfile.VOLUME,
             forceNetwork = true,
         )
@@ -220,7 +221,7 @@ object Endpoints {
         var best: Long? = null
         repeat(3) {
             val ms = runCatching {
-                val req = HttpRequest("https://${hostOf(node)}/health", profile = HttpProfile.QUICK, forceNetwork = true, discardBody = true)
+                val req = HttpRequest("https://${hostOf(node)}/health", headers = listOf(PROBE_HEADER to "1"), profile = HttpProfile.QUICK, forceNetwork = true, discardBody = true)
                 val started = monoNanos()
                 val res = Http.engine.execute(req)
                 if (res.isSuccessful) (monoNanos() - started) / 1_000_000 else null
@@ -303,7 +304,7 @@ object Endpoints {
     private suspend fun topologyRelays(): List<String>? = withContext(IoDispatcher) {
         for (url in topologyUrls()) {
             val nodes = runCatching {
-                val res = Http.engine.execute(HttpRequest(url, profile = HttpProfile.QUICK, forceNetwork = true))
+                val res = Http.engine.execute(HttpRequest(url, headers = listOf(PROBE_HEADER to "1"), profile = HttpProfile.QUICK, forceNetwork = true))
                 if (!res.isSuccessful) null else {
                     val root = kotlinx.serialization.json.Json.parseToJsonElement(res.text())
                     val arr = (root as? kotlinx.serialization.json.JsonObject)?.get("relays") as? kotlinx.serialization.json.JsonArray
@@ -318,7 +319,7 @@ object Endpoints {
 
     private suspend fun relayAlive(n: Int): Boolean = withContext(IoDispatcher) {
         runCatching {
-            Http.engine.execute(HttpRequest("https://api.r$n.$RELAY_ZONE/health", profile = HttpProfile.QUICK, forceNetwork = true, discardBody = true)).isSuccessful
+            Http.engine.execute(HttpRequest("https://api.r$n.$RELAY_ZONE/health", headers = listOf(PROBE_HEADER to "1"), profile = HttpProfile.QUICK, forceNetwork = true, discardBody = true)).isSuccessful
         }.getOrDefault(false)
     }
 
@@ -347,7 +348,7 @@ object Endpoints {
 
     private suspend fun healthy(base: String): Boolean = withContext(IoDispatcher) {
         runCatching {
-            Http.engine.execute(HttpRequest("$base/health", profile = HttpProfile.QUICK, forceNetwork = true, discardBody = true)).isSuccessful
+            Http.engine.execute(HttpRequest("$base/health", headers = listOf(PROBE_HEADER to "1"), profile = HttpProfile.QUICK, forceNetwork = true, discardBody = true)).isSuccessful
         }.getOrDefault(false)
     }
 

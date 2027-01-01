@@ -301,7 +301,8 @@ private fun ProfileEditDialog(
         scope.launch {
             busy = true
             runCatching { Api.uploadProfileAvatar(b64) }
-                .onSuccess {
+                .onSuccess { res ->
+                    NativeAccountState.applyEdit(res)
                     NativeAccountState.refresh()
                     showToast(ctx, text(Res.string.account_profile_saved))
                 }
@@ -314,7 +315,8 @@ private fun ProfileEditDialog(
         scope.launch {
             busy = true
             runCatching { Api.uploadProfileBanner(b64) }
-                .onSuccess {
+                .onSuccess { res ->
+                    NativeAccountState.applyEdit(res)
                     NativeAccountState.refresh()
                     showToast(ctx, text(Res.string.account_profile_saved))
                 }
@@ -382,7 +384,8 @@ private fun ProfileEditDialog(
                     scope.launch {
                         busy = true
                         runCatching { Api.updateProfile(name.trim(), handle.trim().ifBlank { null }) }
-                            .onSuccess {
+                            .onSuccess { res ->
+                                NativeAccountState.applyEdit(res)
                                 NativeAccountState.refresh()
                                 showToast(ctx, text(Res.string.account_profile_saved))
                                 onDismiss()

@@ -73,6 +73,7 @@ fun MeScreen(offline: Boolean, onSignOut: () -> Unit, guest: Boolean) {
     var showMenu by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
     var reorderLikes by remember { mutableStateOf<List<Track>?>(null) }
+    var editingLocal by remember { mutableStateOf<Track?>(null) }
 
 
     LaunchedEffect(guest) { if (!guest && Library.soundprint.isEmpty()) Library.loadSoundprint() }
@@ -86,7 +87,7 @@ fun MeScreen(offline: Boolean, onSignOut: () -> Unit, guest: Boolean) {
     }
 
     val saved = Downloads.downloaded
-    val offlineTracks = remember(saved) { Downloads.tracks() }
+    val offlineTracks = remember(saved, LocalAudio.metadataVersion) { Downloads.tracks() }
     val selectedTab = tab
     var cachedRows by remember(tab, offline, guest) { mutableStateOf(emptyList<Track>()) }
     LaunchedEffect(tab, offline, guest) {
@@ -99,7 +100,7 @@ fun MeScreen(offline: Boolean, onSignOut: () -> Unit, guest: Boolean) {
             else -> emptyList<Track>() to false
         }
         batch(page, fresh)
-    }.also { it.acceptEmptyRefresh = true }
+    }.also { it.acceptEmptyRefresh = selectedTab != MeTab.Likes || Likes.urns.isEmpty() }
 
     LaunchedEffect(pager, pager.page, pager.hasMore, pager.loading, sorting.order.active, Likes.manualOrder) {
         if (pager.hasMore && !pager.loading && pager.error == null &&
@@ -144,9 +145,10 @@ fun MeScreen(offline: Boolean, onSignOut: () -> Unit, guest: Boolean) {
     val likedArtistsList = LikedArtists.artists
     val plAlbums = remember(localVisible) { localVisible.filter { it.savedAlbum } }
     val plOwn = remember(localVisible) { localVisible.filterNot { it.savedAlbum } }
+    val ownUrns = remember(plOwn) { plOwn.mapTo(hashSetOf()) { it.asPlaylist().urn } }
     val plRemote = remember(likedPls) { likedPls.distinctBy { it.urn } }
     val plRemoteAlbums = remember(plRemote, plAlbums) { plRemote.filter { pl -> pl.isAlbum && plAlbums.none { it.source == "album:${pl.urn}" } } }
-    val plLiked = remember(plRemote) { plRemote.filterNot { it.isAlbum } }
+    val plLiked = remember(plRemote, ownUrns) { plRemote.filterNot { it.isAlbum || it.urn in ownUrns } }
     val plArtists = remember(likedArtistsList) { likedArtistsList.distinctBy { it.urn } }
     val listState = MeMemory.scroll.getOrPut("${tab.name}:$guest") { androidx.compose.foundation.lazy.LazyListState() }
     if (tab != MeTab.Playlists) {
@@ -218,6 +220,17 @@ fun MeScreen(offline: Boolean, onSignOut: () -> Unit, guest: Boolean) {
                         if (tab == MeTab.Likes && !offline && list.isNotEmpty()) {
                             DownloadAllOrb("liked", list, complete = !pager.hasMore) { pager.all() }
                         }
+                        if (tab == MeTab.Offline && LocalAudio.pickAudio != null) {
+                            IconOrb(Res.drawable.ic_plus, stringResource(Res.string.local_audio_add), size = 44.dp, iconSize = 18.dp) {
+                                LocalAudio.pickAudio?.invoke { path, name ->
+                                    scope.launch {
+                                        val imported = LocalAudio.importFile?.invoke(path, name)
+                                        if (imported != null) editingLocal = imported
+                                        else showToast(context, text(Res.string.local_audio_failed))
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
                 val source = list
@@ -285,6 +298,9 @@ fun MeScreen(offline: Boolean, onSignOut: () -> Unit, guest: Boolean) {
         }
     }
 
+    editingLocal?.let { t ->
+        LocalTrackEditDialog(t, onDismiss = { editingLocal = null })
+    }
     if (showCreate) {
         CreatePlaylistDialog(onDismiss = { showCreate = false }) { title, private ->
             LocalPlaylists.create(title, private)

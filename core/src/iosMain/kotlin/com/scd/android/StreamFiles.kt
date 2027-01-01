@@ -212,6 +212,7 @@ object StreamFiles {
     }
 
     private suspend fun storageSource(track: Track, tier: Quality): Pair<NSURL, Quality>? {
+        if (isStorageShort(track.urn)) return null
         val known = Quality.parse(track.scdMeta?.storage_quality)
         if (known != null && known.rank < tier.rank) return null
         val url = storageUrls(track.urn).firstOrNull() ?: return null
@@ -234,6 +235,7 @@ object StreamFiles {
     suspend fun streamingSource(track: Track): Pair<NSURL, Quality>? = withContext(IoDispatcher) {
         val tier = QualityLadder.allowed(QualityLadder.wanted())
         if (!isScUrn(track.urn) || Prefs.offline || Prefs.eqEnabled ||
+            Endpoints.activeNode in ProRelay.nodes ||
             (Prefs.pitchMode == SpeedPitch.MODE_MANUAL && Prefs.pitchSemitones != 0f)) return@withContext null
         fun directUrl(raw: String?): NSURL? {
             val url = raw?.let(NSURL::URLWithString) ?: return null
@@ -349,6 +351,19 @@ object StreamFiles {
     private var lastGoodStorage: String? = null
 
     private val storageDown = HashMap<String, Long>()
+    private val shortStorageUrns = HashMap<String, Long>()
+
+    fun markStorageShort(urn: String) = locked(lock) {
+        if (shortStorageUrns.size > 500) shortStorageUrns.clear()
+        shortStorageUrns[urn] = nowMillis()
+    }
+
+    private fun isStorageShort(urn: String): Boolean = locked(lock) {
+        val at = shortStorageUrns[urn] ?: return@locked false
+        if (nowMillis() - at < 15 * 60_000L) return@locked true
+        shortStorageUrns.remove(urn)
+        false
+    }
 
     fun onNetworkChanged() = locked(lock) {
         lastGoodStorage = null
@@ -361,7 +376,7 @@ object StreamFiles {
     }
 
     private fun storageUrls(urn: String): List<String> {
-        if (!urn.startsWith("soundcloud:tracks:")) return emptyList()
+        if (!urn.startsWith("soundcloud:tracks:") || isStorageShort(urn)) return emptyList()
         val file = urn.replace(':', '_') + ".m4a"
         val bases = audioHosts("storage")
         return bases.map { "$it/$file" }
@@ -449,8 +464,49 @@ object StreamFiles {
 
     suspend fun trim(clear: Boolean = false) = withContext(IoDispatcher) { prune(clear) }
 
+    private fun isClipPath(path: String): Boolean {
+        val parent = path.substringBeforeLast('/').substringAfterLast('/')
+        val name = path.substringAfterLast('/')
+        return parent.endsWith(".videos") || name.endsWith(".mp4") || name.endsWith(".video")
+    }
+
+    private fun clipFiles(): List<String> {
+        val result = mutableListOf<String>()
+        result += visualFiles().filter(::isClipPath)
+        val dl = Dirs.sub("downloads")
+        Fs.list(dl).forEach { entry ->
+            val name = entry.substringAfterLast('/')
+            when {
+                name.endsWith(".videos") -> result += Fs.list(entry).filterNot { ".part" in it.substringAfterLast('/') }
+                name.endsWith(".video.mp4") || name.endsWith(".video") -> if (".part" !in name) result += entry
+            }
+        }
+        return result.distinct()
+    }
+
+    fun clipsSizeBytes(): Long = clipFiles().sumOf(::sizeOf)
+
+    fun cachedClipsSizeBytes(): Long = visualFiles().filter(::isClipPath).sumOf(::sizeOf)
+
+    fun clearClips(): Long = locked(maintenance) {
+        var freed = 0L
+        val parents = mutableSetOf<String>()
+        for (path in clipFiles()) {
+            val size = sizeOf(path)
+            if (Fs.delete(path)) {
+                freed += size
+                parents += path.substringBeforeLast('/')
+            }
+        }
+        for (parent in parents) {
+            if (parent.endsWith(".videos") && Fs.list(parent).isEmpty()) Fs.delete(parent)
+        }
+        TrackClipControl.clearOverrides()
+        freed
+    }
+
     private fun prune(clear: Boolean = false) = locked(maintenance) {
-        val files = (cacheFiles() + visualFiles()).map { StreamCacheFile(it, modified(it), sizeOf(it)) }
+        val files = (cacheFiles() + visualFiles().filterNot(::isClipPath)).map { StreamCacheFile(it, modified(it), sizeOf(it)) }
         val cutoff = Prefs.cacheDays.takeIf { it > 0 }?.let { nowMillis() / 1000.0 - it * 86_400.0 }
         pruneStreamCache(files, Prefs.cacheLimit, cutoff, clear, protected = { path ->
             val key = path.substringAfterLast('/').substringBeforeLast('.')

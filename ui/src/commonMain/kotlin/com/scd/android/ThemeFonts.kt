@@ -14,7 +14,17 @@ object ThemeFonts {
         private set
 
     fun init() {
-        load(Prefs.themeFontPath)
+        var path = Prefs.themeFontPath
+        if (path == null && Dirs.ready) {
+            val found = Fs.list(Dirs.sub("fonts"))
+                .filter { p -> p.substringAfterLast('.').lowercase() in setOf("ttf", "otf", "ttc") }
+                .maxOrNull()
+            if (found != null) {
+                Prefs.changeThemeFont(found, Prefs.themeFontName.ifBlank { "Custom" })
+                path = found
+            }
+        }
+        load(path)
     }
 
     private fun load(path: String?) {

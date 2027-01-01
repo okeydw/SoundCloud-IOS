@@ -74,6 +74,7 @@ object IosCore {
             listOf(ExternalAccounts.SPOTIFY, ExternalAccounts.YOUTUBE, ExternalAccounts.YANDEX, ExternalAccounts.VK).forEach(ExternalAccounts::forget)
             FeedCache.clear()
             PlaylistArt.clear()
+            PlaybackResumption.clear()
         }
         SessionGuard.init()
         IosKvStore.beginStartupBatch()
@@ -90,6 +91,8 @@ object IosCore {
             Dislikes.init(IosKvStore("disliked_tracks"))
             BlockedArtists.init(IosKvStore("blocked_artists"))
             Auras.init(IosKvStore("aura"))
+            NickStyles.init(IosKvStore("profile_style"))
+            UserTags.init(IosKvStore("profile_style"))
             LocalPlaylists.init()
             PlaylistSnapshots.init()
             PlaylistCovers.init(IosKvStore("playlist_covers"), Dirs.sub("covers"))

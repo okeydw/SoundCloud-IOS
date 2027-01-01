@@ -89,7 +89,7 @@ object ThemeFiles {
             sheen = true,
             pulse = true,
             idle = true,
-            dockSpin = false,
+            dockSpin = true,
             profileRingSpin = true,
             reflection = true,
             motion = true,

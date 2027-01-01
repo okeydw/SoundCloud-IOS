@@ -5,8 +5,8 @@ options:
   createIntermediateGroups: true
 settings:
   base:
-    MARKETING_VERSION: "0.5.1"
-    CURRENT_PROJECT_VERSION: "21"
+    MARKETING_VERSION: "0.5.2-beta"
+    CURRENT_PROJECT_VERSION: "22"
 targets:
   SoundCloud:
     type: application
@@ -44,6 +44,19 @@ targets:
         CFBundleLocalizations: [en, ru, be, de, es, fr, ko, tr, zh-Hans]
         CADisableMinimumFrameDurationOnPhone: true
         ITSAppUsesNonExemptEncryption: false
+        LSSupportsOpeningDocumentsInPlace: true
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Audio
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes:
+              - public.audio
+              - public.mp3
+              - public.mpeg-4-audio
+              - com.apple.m4a-audio
+              - org.xiph.flac
+              - public.aiff-audio
+              - com.microsoft.waveform-audio
         NSCameraUsageDescription: The camera is used to scan sign-in QR codes.
         NSMicrophoneUsageDescription: The microphone is used to recognize playing tracks.
         LSApplicationQueriesSchemes:

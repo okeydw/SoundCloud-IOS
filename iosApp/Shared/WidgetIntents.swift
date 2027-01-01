@@ -41,3 +41,25 @@ struct SoundCloudPreviousIntent: AudioPlaybackIntent {
         return .result()
     }
 }
+
+@available(iOS 17.0, *)
+struct SoundCloudWaveIntent: AudioPlaybackIntent {
+    static let title: LocalizedStringResource = "Start My Wave"
+    static let isDiscoverable: Bool = false
+
+    func perform() async throws -> some IntentResult {
+        await SoundCloudWidgetCommands.run("wave")
+        return .result()
+    }
+}
+
+@available(iOS 17.0, *)
+struct SoundCloudPlaylistIntent: AudioPlaybackIntent {
+    static let title: LocalizedStringResource = "Play Playlist"
+    static let isDiscoverable: Bool = false
+
+    func perform() async throws -> some IntentResult {
+        await SoundCloudWidgetCommands.run("playlist")
+        return .result()
+    }
+}

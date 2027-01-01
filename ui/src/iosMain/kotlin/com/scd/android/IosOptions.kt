@@ -3,6 +3,7 @@ package com.scd.android
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.Modifier
@@ -15,6 +16,57 @@ import kotlinx.serialization.json.*
 import org.jetbrains.compose.resources.stringResource
 import platform.Foundation.*
 import platform.UIKit.*
+
+@Composable
+internal fun IosClipsCacheControl() {
+    val scope = rememberCoroutineScope()
+    var clipBytes by remember { mutableLongStateOf(0L) }
+    var confirm by remember { mutableStateOf(false) }
+    val deletedText = stringResource(Res.string.settings_clips_deleted)
+    LaunchedEffect(Unit) {
+        clipBytes = withContext(IoDispatcher) { StreamFiles.clipsSizeBytes() }
+    }
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(stringResource(Res.string.settings_delete_clips), style = GlassType.rowTitle, color = LocalGlass.current.text)
+            Text(
+                stringResource(Res.string.settings_delete_clips_sub, sizeLabel(clipBytes)),
+                style = GlassType.small,
+                color = LocalGlass.current.text2,
+            )
+        }
+        OutlinedButton(
+            enabled = clipBytes > 0L,
+            onClick = { confirm = true },
+        ) {
+            Text(stringResource(Res.string.delete))
+        }
+    }
+    if (confirm) {
+        AlertDialog(
+            onDismissRequest = { confirm = false },
+            title = { Text(stringResource(Res.string.settings_delete_clips)) },
+            text = { Text(stringResource(Res.string.settings_delete_clips_confirm)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirm = false
+                    scope.launch {
+                        withContext(IoDispatcher) { StreamFiles.clearClips() }
+                        clipBytes = 0L
+                        Toasts.show(deletedText)
+                    }
+                }) { Text(stringResource(Res.string.delete)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirm = false }) { Text(stringResource(Res.string.cancel)) }
+            },
+        )
+    }
+}
 
 @Composable
 internal fun PlaybackOptions() {
@@ -56,22 +108,40 @@ internal fun StorageOptions() {
     val tracks = Downloads.downloaded
     var revision by remember { mutableIntStateOf(0) }
     var sizes by remember { mutableStateOf(Triple(0L, 0L, 0L)) }
+    var clipsBytes by remember { mutableLongStateOf(0L) }
     var wipe by remember { mutableStateOf<List<String>?>(null) }
+    var confirmClips by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
+    val clipsDeletedText = stringResource(Res.string.settings_clips_deleted)
     LaunchedEffect(tracks, revision, Prefs.cacheLimit, Prefs.cacheDays) {
-        sizes = withContext(IoDispatcher) {
+        val loaded = withContext(IoDispatcher) {
             StreamFiles.trim()
             val attributes = NSFileManager.defaultManager.attributesOfFileSystemForPath(Dirs.files, null)
-            Triple(tracks.sumOf { Downloads.localPath(it)?.let(StreamFiles::sizeOf) ?: 0L },
-                StreamFiles.cacheSize() + (imageCache.diskCache?.size ?: 0L),
-                (attributes?.get(NSFileSystemFreeSize) as? NSNumber)?.longLongValue ?: 0L)
+            val clips = StreamFiles.clipsSizeBytes()
+            val cachedClips = StreamFiles.cachedClipsSizeBytes()
+            val cacheOnly = (StreamFiles.cacheSize() + (imageCache.diskCache?.size ?: 0L) - cachedClips).coerceAtLeast(0L)
+            Pair(
+                Triple(
+                    tracks.sumOf { Downloads.localPath(it)?.let(StreamFiles::sizeOf) ?: 0L },
+                    cacheOnly,
+                    (attributes?.get(NSFileSystemFreeSize) as? NSNumber)?.longLongValue ?: 0L,
+                ),
+                clips,
+            )
         }
+        sizes = loaded.first
+        clipsBytes = loaded.second
     }
     Panel {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            StorageStatCard(stringResource(Res.string.storage_downloaded), sizeLabel(sizes.first), Modifier.weight(1f))
-            StorageStatCard(stringResource(Res.string.storage_cache), sizeLabel(sizes.second), Modifier.weight(1f))
-            StorageStatCard(stringResource(Res.string.storage_free), sizeLabel(sizes.third), Modifier.weight(1f))
+        Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                StorageStatCard(stringResource(Res.string.storage_downloaded), sizeLabel(sizes.first), Modifier.weight(1f))
+                StorageStatCard(stringResource(Res.string.storage_clips), sizeLabel(clipsBytes), Modifier.weight(1f))
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                StorageStatCard(stringResource(Res.string.storage_cache), sizeLabel(sizes.second), Modifier.weight(1f))
+                StorageStatCard(stringResource(Res.string.storage_free), sizeLabel(sizes.third), Modifier.weight(1f))
+            }
         }
         Box(Modifier.padding(horizontal = 8.dp)) {
             OptionMenu(
@@ -131,6 +201,13 @@ internal fun StorageOptions() {
                     Hint(stringResource(Res.string.song_covers_saved, result.saved, result.total))
                     if (result.likesIncomplete) Hint(stringResource(Res.string.song_covers_partial))
                 }
+                AppDangerButton(
+                    text = stringResource(Res.string.settings_delete_clips),
+                    icon = Res.drawable.ic_film,
+                    enabled = clipsBytes > 0L,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { confirmClips = true },
+                )
                 if (tracks.isNotEmpty()) {
                     AppDangerButton(
                         text = stringResource(Res.string.clear_downloads),
@@ -141,6 +218,26 @@ internal fun StorageOptions() {
                 }
             }
         }
+    if (confirmClips) {
+        AlertDialog(
+            onDismissRequest = { confirmClips = false },
+            title = { Text(stringResource(Res.string.settings_delete_clips)) },
+            text = { Text(stringResource(Res.string.settings_delete_clips_confirm)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmClips = false
+                    scope.launch {
+                        withContext(IoDispatcher) { StreamFiles.clearClips() }
+                        revision++
+                        Toasts.show(clipsDeletedText)
+                    }
+                }) { Text(stringResource(Res.string.delete)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmClips = false }) { Text(stringResource(Res.string.cancel)) }
+            },
+        )
+    }
         StoragePanel()
     }
     wipe?.let { selected ->

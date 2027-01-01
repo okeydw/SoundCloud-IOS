@@ -28,6 +28,10 @@ fun BlockedArtists.init(context: Context) = init(AndroidKvStore(context, "blocke
 
 fun Auras.init(context: Context) = init(AndroidKvStore(context, "aura"))
 
+fun NickStyles.init(context: Context) = init(AndroidKvStore(context, "profile_style"))
+
+fun UserTags.init(context: Context) = init(AndroidKvStore(context, "profile_style"))
+
 fun LikedArtists.init(context: Context) = init(AndroidKvStore(context, "liked_artists"))
 
 

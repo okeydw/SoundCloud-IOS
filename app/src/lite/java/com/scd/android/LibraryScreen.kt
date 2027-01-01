@@ -180,26 +180,10 @@ fun LibraryScreen(
                 }
             }
 
-            val printLikes = Library.soundprint
             val visibleLocal = LocalPlaylists.visible
             val likedPlaylists = remember(Library.likedPlaylists) { Library.likedPlaylists.distinctBy { it.urn } }
             val likedArtists = remember(LikedArtists.artists) { LikedArtists.artists.distinctBy { it.urn } }
             LazyColumn(Modifier.fillMaxSize()) {
-                if (printLikes.isNotEmpty()) {
-                    item {
-                        SoundprintCard(
-                            liked = printLikes,
-                            onGenre = { g -> view = LibView.LikedGenre(g.key, g.label) },
-                            onPlayYourSound = {
-                                val mix = printLikes.filter(Playback::playable).distinctBy { it.urn }
-                                if (mix.isNotEmpty()) {
-                                    ShuffleQueue.enable()
-                                    play(mix, mix.random())
-                                }
-                            },
-                        )
-                    }
-                }
                 item {
                     LibRow(R.drawable.ic_heart, stringResource(R.string.liked)) { view = LibView.Liked }
                 }

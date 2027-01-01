@@ -1,0 +1,17 @@
+"widget_name" = "Плеєр";
+"widget_desc" = "Поточний трек і керування";
+"widget_idle" = "Нічого не грає";
+"widget_open" = "Натисніть, щоб відкрити SoundCloud";
+"widget_wave_name" = "Моя хвиля";
+"widget_wave_desc" = "Запуск хвилі в один дотик";
+"widget_wave_sub" = "Натисніть для запуску";
+"widget_shazam_name" = "Розпізнати";
+"widget_shazam_desc" = "Визначити трек навколо";
+"widget_playlist_name" = "Плейлист";
+"widget_playlist_desc" = "Швидкий доступ до закріпленого плейлиста";
+"widget_playlist_empty" = "Плейлистів поки немає";
+"widget_tracks_fmt" = "%d трек.";
+"widget_soundprint_name" = "Звуковий відбиток";
+"widget_soundprint_desc" = "Ваші головні жанри та енергія";
+"widget_soundprint_empty" = "Слухайте треки, щоб зібрати відбиток";
+"widget_soundprint_energy" = "Енергія";

@@ -22,6 +22,8 @@ object NowPlaying {
     var position by mutableLongStateOf(0L)
     var duration by mutableLongStateOf(0L)
     var openPlayerRequest by mutableStateOf(false)
+    var openQueueRequest by mutableStateOf(false)
+    var openWaveRequest by mutableStateOf(false)
     var finePosition by mutableStateOf(false)
     var autoContinue by mutableStateOf(false)
     var source by mutableStateOf<String?>(null)

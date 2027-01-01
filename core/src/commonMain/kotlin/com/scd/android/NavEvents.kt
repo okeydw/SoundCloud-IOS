@@ -13,6 +13,24 @@ object NavEvents {
     var playlistUrn by mutableStateOf<String?>(null)
     var playlistTitle by mutableStateOf<String?>(null)
     var pendingUrl by mutableStateOf<String?>(null)
+    var pendingLocalTrack by mutableStateOf<Track?>(null)
+    var recognizeRequest by mutableStateOf(false)
+
+    fun openLocalTrack(track: Track) {
+        pendingLocalTrack = track
+    }
+
+    fun consumeLocalTrack() {
+        pendingLocalTrack = null
+    }
+
+    fun openRecognize() {
+        recognizeRequest = true
+    }
+
+    fun consumeRecognize() {
+        recognizeRequest = false
+    }
 
     fun openPlaylist(urn: String, title: String) {
         playlistTitle = title

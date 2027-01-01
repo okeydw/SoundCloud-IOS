@@ -79,11 +79,32 @@ private fun ensureRuntime() {
             t.permalink_url, player.isPlaying, player.positionMs, player.durationMs, VideoCovers.displayUrl(t)) }
     }
     PlayerHub.player = player
+    player.restoreResumption()
     Together.attachPlayer(player)
     Together.notify = { Toasts.show(it) }
     PlatformHooks.toast = { Toasts.show(it) }
     IosCar.start(player)
     IosWidgetBridge.start()
+    LocalAudio.importFile = { path, name ->
+        try {
+            Downloads.importLocal(path, name)
+        } finally {
+            Fs.delete(path)
+        }
+    }
+    LocalAudio.updateTrack = { urn, title, artist, art ->
+        Downloads.updateTrackMetadata(urn, title, artist, art)
+    }
+    LocalAudio.pickAudio = { cb -> IosFiles.pickAudioFile(cb) }
+    LocalAudio.pickImage = { cb ->
+        IosImages.pick(
+            onPicked = { bytes ->
+                cb(bytes)
+                true
+            },
+            onError = { Toasts.show(Strings.get("local_audio_failed")) },
+        )
+    }
 }
 
 private fun installUi() {
@@ -135,6 +156,20 @@ private fun ToastHost(modifier: Modifier) {
 }
 
 object IosLinks {
+    fun openLocalAudio(path: String, name: String) {
+        AppScope.scope.launch {
+            val track = try {
+                Downloads.importLocal(path, name)
+            } finally {
+                Fs.delete(path)
+            }
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                if (track != null) NavEvents.openLocalTrack(track)
+                else Toasts.show(Strings.get("local_audio_failed"))
+            }
+        }
+    }
+
     fun open(url: String) {
         if (url.startsWith("scd://widget/")) {
             IosWidgetBridge.command(url.substringAfter("scd://widget/").substringBefore('?').substringBefore('#'))

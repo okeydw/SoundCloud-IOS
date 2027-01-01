@@ -120,14 +120,18 @@ object Library {
             if (session != Api.sessionId) throw kotlinx.coroutines.CancellationException("Session changed")
             val previousSize = tracks.size
             batch.collection.forEach { tracks.getOrPut(it.urn) { it } }
-            if (!batch.has_more) break
-            check(tracks.size > previousSize) { "Likes page did not advance" }
+            if (!batch.has_more || tracks.size == previousSize) break
             page++
         }
         val result = tracks.values.toList()
-        Likes.replaceAll(result, since)
+        val suspiciousShrink = result.size < Likes.urns.size / 2 && Likes.urns.size >= 20 && since != Likes.snapshot()
+        if (suspiciousShrink) {
+            Likes.seed(result, since)
+        } else {
+            Likes.replaceAll(result, since)
+        }
         likedSnapshot = LikedSnapshot(session, result, TimeSource.Monotonic.markNow())
-        val visible = Likes.visible(result)
+        val visible = Likes.visible(if (suspiciousShrink) (result + soundprint).distinctBy { it.urn } else result)
         soundprint = visible.take(300)
         visible
     }

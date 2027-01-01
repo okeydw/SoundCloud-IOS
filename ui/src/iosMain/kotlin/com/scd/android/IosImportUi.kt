@@ -646,6 +646,7 @@ internal fun IosVkAccount() {
             }
         }
         Hint(stringResource(Res.string.import_vk_note))
+        GuideLink("vk-music")
         Spacer(Modifier.padding(bottom = 6.dp))
     }
     ImportProgress()

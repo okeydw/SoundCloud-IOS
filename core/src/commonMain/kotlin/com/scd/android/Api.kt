@@ -18,6 +18,7 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 import kotlin.concurrent.Volatile
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
@@ -281,6 +282,10 @@ object Api {
             cursor?.takeIf { it.isNotEmpty() }?.let { append("&cursor=${enc(it)}") }
             hideListened?.let { append("&hide_listened=${if (it) 1 else 0}") }
             append("&hide_liked=${if (Prefs.waveHideLiked) 1 else 0}")
+            if (seedTrack == null) {
+                if (Prefs.waveGenres.isNotEmpty()) append("&genres=${enc(Prefs.waveGenres.sorted().joinToString(","))}")
+                if (Prefs.waveLanguages.isNotEmpty()) append("&languages=${enc(Prefs.waveLanguages.sorted().joinToString(","))}")
+            }
         }
         val payload = getJson(url, WavePayload.serializer(), fresh = true)
         val ids = payload.tracks.map { it.id.content.removePrefix("soundcloud:tracks:") }
@@ -461,6 +466,12 @@ object Api {
 
     internal suspend fun superlikes(offset: Int): SuperlikesPage =
         getJson("$API_BASE/superlikes?limit=200&offset=$offset", SuperlikesPage.serializer(), fresh = true)
+
+    suspend fun setSuperlike(urn: String, enabled: Boolean, session: String): Boolean {
+        val path = "/superlikes/${enc(urn)}"
+        val body = if (enabled) mutate("POST", path, emptyBody, session) else mutate("DELETE", path, null, session)
+        return json.decodeFromString(SuperlikeResult.serializer(), body).superliked
+    }
 
     suspend fun unlikeTrack(urn: String, session: String? = sessionId) {
         mutate("DELETE", "/likes/tracks/${enc(urn)}", null, session)
@@ -716,6 +727,18 @@ object Api {
 
     suspend fun trackComments(urn: String, page: Int): LyricCommentsPage =
         getJson(API_BASE + "/tracks/" + enc(urn) + "/comments?page=" + page + "&limit=20", LyricCommentsPage.serializer())
+
+    suspend fun postTrackComment(urn: String, text: String, timestampMs: Long?): LyricComment? {
+        val payload = buildJsonObject {
+            putJsonObject("comment") {
+                put("body", text)
+                put("timestamp", (timestampMs ?: 0L).coerceAtLeast(0L))
+            }
+        }
+        val raw = mutate("POST", "/tracks/" + enc(urn) + "/comments", jsonBody(payload.toString()))
+        if (raw.isBlank()) return null
+        return runCatching { json.decodeFromString(LyricComment.serializer(), raw) }.getOrNull()
+    }
 
     suspend fun lyricCandidates(query: String, duration: Long): List<LyricCandidate> =
         getJson(API_BASE + "/lyrics/candidates?q=" + enc(query) + "&duration=" + duration.coerceAtLeast(0),
@@ -1141,3 +1164,6 @@ internal data class SuperlikesPage(val collection: List<SuperlikeEntry>, val nex
 
 @kotlinx.serialization.Serializable
 internal data class SuperlikeEntry(val urn: String)
+
+@kotlinx.serialization.Serializable
+private data class SuperlikeResult(val superliked: Boolean)

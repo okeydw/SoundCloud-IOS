@@ -2,3 +2,16 @@
 "widget_desc" = "Current track and playback controls";
 "widget_idle" = "Nothing playing";
 "widget_open" = "Tap to open SoundCloud";
+"widget_wave_name" = "My Wave";
+"widget_wave_desc" = "Start your personal Wave in one tap";
+"widget_wave_sub" = "Tap to start";
+"widget_shazam_name" = "Recognize";
+"widget_shazam_desc" = "Identify tracks playing around you";
+"widget_playlist_name" = "Playlist";
+"widget_playlist_desc" = "Quick access to your pinned or top playlist";
+"widget_playlist_empty" = "No playlists yet";
+"widget_tracks_fmt" = "%d tracks";
+"widget_soundprint_name" = "Soundprint";
+"widget_soundprint_desc" = "Your top genres and listening energy";
+"widget_soundprint_empty" = "Listen to tracks to build your Soundprint";
+"widget_soundprint_energy" = "Energy";

@@ -38,8 +38,8 @@ class DarwinHttpEngine : HttpEngine {
         HttpProfile.REFRESH -> Limits(45.0, 45.0)
         HttpProfile.GATEWAY -> Limits(10.0, 20.0, noCache = true)
         HttpProfile.VOLUME -> Limits(6.0, 20.0, noCache = true)
-        HttpProfile.QUICK -> Limits(4.0, 5.0, noCache = true)
-        HttpProfile.HEALTH -> Limits(3.5, 4.0, noCache = true)
+        HttpProfile.QUICK -> Limits(10.0, 12.0, noCache = true)
+        HttpProfile.HEALTH -> Limits(8.0, 10.0, noCache = true)
         HttpProfile.IMAGE -> Limits(5.0, 12.0, noCache = true)
         HttpProfile.ANON -> Limits(8.0, 12.0, noCache = true)
         HttpProfile.ANON_HOME -> Limits(20.0, 30.0, noCache = true)
@@ -69,13 +69,17 @@ class DarwinHttpEngine : HttpEngine {
         }
 
     fun onNetworkChanged() {
-        val invalidated = ArrayList<NSURLSession>(3)
+        val invalidated = ArrayList<NSURLSession>(8)
         sessionLock.lock()
         try {
             sessions.remove(HttpProfile.HEALTH)?.let(invalidated::add)
             sessions.remove(HttpProfile.QUICK)?.let(invalidated::add)
             sessions.remove(HttpProfile.GATEWAY)?.let(invalidated::add)
             sessions.remove(HttpProfile.IMAGE)?.let(invalidated::add)
+            sessions.remove(HttpProfile.BASE)?.let(invalidated::add)
+            sessions.remove(HttpProfile.API)?.let(invalidated::add)
+            sessions.remove(HttpProfile.MUTATE)?.let(invalidated::add)
+            sessions.remove(HttpProfile.SLOW)?.let(invalidated::add)
         } finally {
             sessionLock.unlock()
         }
@@ -102,7 +106,7 @@ class DarwinHttpEngine : HttpEngine {
         val context = kotlin.coroutines.coroutineContext
         val transfer = context[AudioTransfer]
         if (req.profile == HttpProfile.SLOW && (context[PlaybackTransfer] != null || context[StreamPrefetch.Key] != null)) {
-            ns.setTimeoutInterval(8.0)
+            ns.setTimeoutInterval(25.0)
         }
         var counter: (() -> Long)? = null
         var received = false

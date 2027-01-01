@@ -256,6 +256,11 @@ actual fun SettingsScreen(
                     }
                     AppearanceOptions()
                     BackgroundPanel()
+                    Panel {
+                        Toggle(stringResource(Res.string.oled_pure_black), stringResource(Res.string.oled_pure_black_hint), Prefs.oledPureBlack, Prefs::changeOledPureBlack)
+                        Toggle(stringResource(Res.string.oled_idle_dim), stringResource(Res.string.oled_idle_dim_hint), Prefs.oledIdleDim, Prefs::changeOledIdleDim)
+                        Toggle(stringResource(Res.string.oled_pixel_shift), stringResource(Res.string.oled_pixel_shift_hint), Prefs.oledPixelShift, Prefs::changeOledPixelShift)
+                    }
                 }
                 IosSec.Equalizer -> {
                     Panel {
@@ -602,6 +607,9 @@ private fun iosSettingsFeatures(page: IosSec): List<SettingsFeature> = when (pag
         SettingsFeature(stringResource(Res.string.background_player), stringResource(Res.string.background_player_hint), anchor = stringResource(Res.string.background_image)),
         SettingsFeature(stringResource(Res.string.background_player_blur), anchor = stringResource(Res.string.background_image)),
         SettingsFeature(stringResource(Res.string.background_player_dim), anchor = stringResource(Res.string.background_image)),
+        SettingsFeature(stringResource(Res.string.oled_pure_black), "oled amoled black чёрный черный"),
+        SettingsFeature(stringResource(Res.string.oled_idle_dim), "oled dim idle затемнение"),
+        SettingsFeature(stringResource(Res.string.oled_pixel_shift), "oled burn shift выгорание сдвиг"),
     )
     IosSec.Playback -> listOf(
         SettingsFeature(stringResource(Res.string.normalize_volume)),

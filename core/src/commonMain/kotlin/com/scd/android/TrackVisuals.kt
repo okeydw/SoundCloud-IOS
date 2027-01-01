@@ -14,7 +14,7 @@ object TrackVisuals {
     private val changes = mutableStateMapOf<String, Int>()
     fun revision(urn: String): Int = changes[urn] ?: 0
 
-    internal suspend fun changed(urn: String) = withContext(Dispatchers.Main.immediate) {
+    suspend fun changed(urn: String) = withContext(Dispatchers.Main.immediate) {
         changes[urn] = revision(urn) + 1
         if (changes.size > 512) changes.keys.firstOrNull { it != urn }?.let(changes::remove)
     }

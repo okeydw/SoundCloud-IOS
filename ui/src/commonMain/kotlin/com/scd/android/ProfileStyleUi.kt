@@ -271,6 +271,25 @@ internal fun ProfileStyleSection(
         activeTagId = UserTags.myActiveTagId
     }
 
+    LaunchedEffect(Auras.mine) {
+        Auras.mine?.let {
+            auraId = it.aura_id ?: "aurora"
+            auraHex = it.custom_hex ?: Auras.DEFAULT_HEX
+        }
+    }
+
+    LaunchedEffect(NickStyles.mine) {
+        NickStyles.mine?.let {
+            fontKind = it.font_kind
+            fontId = it.font_id
+            gradColors = it.gradient_colors
+            angle = it.gradient_angle
+            speed = it.gradient_speed
+            glowHex = it.glow_color ?: ProfileStyleCatalog.DEFAULT_GLOW_HEX
+            glowIntensity = it.glow_intensity
+        }
+    }
+
     val draftNick = remember(fontKind, fontId, gradColors, angle, speed, glowHex, glowIntensity) {
         ProfileStyleCatalog.normalizeNickStyle(
             NickStyleInfo(

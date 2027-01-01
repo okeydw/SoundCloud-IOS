@@ -405,6 +405,13 @@ actual fun SettingsScreen(
 
                 }
                 SettingsPanel { ColorPresets() }
+                SettingsPanel {
+                    Text(stringResource(R.string.oled_section), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(6.dp))
+                    SettingSwitch(stringResource(R.string.oled_pure_black), stringResource(R.string.oled_pure_black_hint), Prefs.oledPureBlack) { Prefs.changeOledPureBlack(it) }
+                    SettingSwitch(stringResource(R.string.oled_idle_dim), stringResource(R.string.oled_idle_dim_hint), Prefs.oledIdleDim) { Prefs.changeOledIdleDim(it) }
+                    SettingSwitch(stringResource(R.string.oled_pixel_shift), stringResource(R.string.oled_pixel_shift_hint), Prefs.oledPixelShift) { Prefs.changeOledPixelShift(it) }
+                }
             }
 
             Sec.STORAGE -> {
@@ -418,15 +425,26 @@ actual fun SettingsScreen(
                 }
                 var cacheBump by remember { mutableStateOf(0) }
                 var cacheBytes by remember { mutableStateOf(0L) }
-                LaunchedEffect(cacheBump) {
-                    cacheBytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                        CacheTools.sizeBytes(ctx)
+                var clipsBytes by remember { mutableStateOf(0L) }
+                var cachedClipsBytes by remember { mutableStateOf(0L) }
+                LaunchedEffect(cacheBump, downloadedSet) {
+                    val sizes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        Triple(
+                            CacheTools.sizeBytes(ctx),
+                            MediaCache.clipsSizeBytes(ctx),
+                            MediaCache.cachedClipsSizeBytes(ctx),
+                        )
                     }
+                    cacheBytes = sizes.first
+                    clipsBytes = sizes.second
+                    cachedClipsBytes = sizes.third
                 }
+                val cacheOnlyBytes = (cacheBytes - cachedClipsBytes).coerceAtLeast(0L)
                 val stat = remember { runCatching { android.os.StatFs(ctx.filesDir.path) }.getOrNull() }
                 val total = stat?.totalBytes ?: 0L
                 val free = stat?.availableBytes ?: 0L
-                val usedOther = (total - free - usedTracks - cacheBytes).coerceAtLeast(0L)
+                val usedOther = (total - free - usedTracks - clipsBytes - cacheOnlyBytes).coerceAtLeast(0L)
+                val clipsColor = androidx.compose.ui.graphics.Color(0xFF9C6BFF)
 
                 SettingsPanel {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -435,32 +453,29 @@ actual fun SettingsScreen(
                     }
 
                     Spacer(Modifier.height(12.dp))
-                    val barTotal = (usedTracks + cacheBytes + usedOther + free).toFloat().coerceAtLeast(1f)
+                    val barTotal = (usedTracks + clipsBytes + cacheOnlyBytes + usedOther + free).toFloat().coerceAtLeast(1f)
                     val minSlice = barTotal * 0.03f
                     val trackWeight = if (usedTracks > 0) maxOf(usedTracks.toFloat(), minSlice) else 0f
-                    val cacheWeight = if (cacheBytes > 0) maxOf(cacheBytes.toFloat(), minSlice) else 0f
+                    val clipsWeight = if (clipsBytes > 0) maxOf(clipsBytes.toFloat(), minSlice) else 0f
+                    val cacheWeight = if (cacheOnlyBytes > 0) maxOf(cacheOnlyBytes.toFloat(), minSlice) else 0f
                     val cacheColor = MaterialTheme.colorScheme.tertiary
                     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp))) {
                         if (trackWeight > 0f) Box(Modifier.weight(trackWeight).height(12.dp).background(MaterialTheme.colorScheme.primary))
+                        if (clipsWeight > 0f) Box(Modifier.weight(clipsWeight).height(12.dp).background(clipsColor))
                         if (cacheWeight > 0f) Box(Modifier.weight(cacheWeight).height(12.dp).background(cacheColor))
                         if (usedOther > 0) Box(Modifier.weight(usedOther.toFloat()).height(12.dp).background(MaterialTheme.colorScheme.onSurfaceVariant))
                         if (free > 0) Box(Modifier.weight(free.toFloat()).height(12.dp).background(MaterialTheme.colorScheme.surfaceVariant))
                     }
                     Spacer(Modifier.height(10.dp))
                     StorageLegend(MaterialTheme.colorScheme.primary, stringResource(R.string.storage_used_tracks), fmtBytes(usedTracks))
-                    StorageLegend(cacheColor, stringResource(R.string.storage_cache), fmtBytes(cacheBytes))
+                    StorageLegend(clipsColor, stringResource(R.string.storage_clips), fmtBytes(clipsBytes))
+                    StorageLegend(cacheColor, stringResource(R.string.storage_cache), fmtBytes(cacheOnlyBytes))
                     StorageLegend(MaterialTheme.colorScheme.onSurfaceVariant, stringResource(R.string.storage_other), fmtBytes(usedOther))
                     StorageLegend(MaterialTheme.colorScheme.surfaceVariant, stringResource(R.string.storage_free), fmtBytes(free))
 
 
                 }
                 SettingsPanel {
-                    Text(
-                        stringResource(R.string.storage_cache_hint),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-
                     Spacer(Modifier.height(4.dp))
                     var limitOpen by remember { mutableStateOf(false) }
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -729,13 +744,47 @@ actual fun SettingsScreen(
                                 ).show()
                             }
                         },
-                        enabled = cacheBytes > 0,
+                        enabled = cacheOnlyBytes > 0,
                         modifier = Modifier.fillMaxWidth(),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MaterialTheme.colorScheme.error,
                             contentColor = MaterialTheme.colorScheme.onError,
                         ),
                     ) { Text(stringResource(R.string.storage_cache_clear), modifier = Modifier.settingsAnchor(stringResource(R.string.storage_cache_clear))) }
+
+                    var confirmClips by remember { mutableStateOf(false) }
+                    if (confirmClips) {
+                        androidx.compose.material3.AlertDialog(
+                            onDismissRequest = { confirmClips = false },
+                            title = { Text(stringResource(R.string.settings_delete_clips)) },
+                            text = { Text(stringResource(R.string.settings_delete_clips_confirm)) },
+                            confirmButton = {
+                                TextButton(onClick = {
+                                    confirmClips = false
+                                    scope.launch {
+                                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                            MediaCache.clearClips(ctx)
+                                        }
+                                        cacheBump++
+                                        android.widget.Toast.makeText(ctx, R.string.settings_clips_deleted, android.widget.Toast.LENGTH_SHORT).show()
+                                    }
+                                }) { Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error) }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { confirmClips = false }) { Text(stringResource(R.string.cancel)) }
+                            },
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Button(
+                        onClick = { confirmClips = true },
+                        enabled = clipsBytes > 0L,
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.error,
+                            contentColor = MaterialTheme.colorScheme.onError,
+                        ),
+                    ) { Text(stringResource(R.string.settings_delete_clips), modifier = Modifier.settingsAnchor(stringResource(R.string.settings_delete_clips))) }
 
                     var confirmWipe by remember { mutableStateOf(false) }
                     if (confirmWipe) {
@@ -1958,6 +2007,9 @@ private fun androidSettingsFeatures(page: Int): List<SettingsFeature> = when (pa
         SettingsFeature(stringResource(R.string.stream_tags), stringResource(R.string.stream_tags_hint)),
         SettingsFeature(stringResource(R.string.accent_color)),
         SettingsFeature(stringResource(R.string.background_color)),
+        SettingsFeature(stringResource(R.string.oled_pure_black), "oled amoled black чёрный черный"),
+        SettingsFeature(stringResource(R.string.oled_idle_dim), "oled dim idle затемнение"),
+        SettingsFeature(stringResource(R.string.oled_pixel_shift), "oled burn shift выгорание сдвиг"),
     )
     Sec.STORAGE -> listOf(
         SettingsFeature(stringResource(R.string.cache_limit), "cache кэш кеш"),

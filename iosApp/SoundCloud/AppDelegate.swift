@@ -30,12 +30,28 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         return true
     }
 
+    func applicationWillResignActive(_ application: UIApplication) {
+        IosWidgetBridge.shared.saveResumption()
+    }
+
     func applicationWillTerminate(_ application: UIApplication) {
         SCDDiscord.closeSession()
         IosWidgetBridge.shared.markStopped()
     }
 
     func application(_ app: UIApplication, open url: URL, options: [UIApplication.OpenURLOptionsKey: Any] = [:]) -> Bool {
+        if url.isFileURL {
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            let name = url.lastPathComponent
+            let safeName = name.replacingOccurrences(of: "[^A-Za-z0-9._-]", with: "_", options: .regularExpression)
+            let dst = FileManager.default.temporaryDirectory.appendingPathComponent("open_\(Int(Date().timeIntervalSince1970 * 1000))_\(safeName)")
+            try? FileManager.default.removeItem(at: dst)
+            if (try? FileManager.default.copyItem(at: url, to: dst)) != nil {
+                IosLinks.shared.openLocalAudio(path: dst.path, name: name)
+            }
+            return true
+        }
         if url.scheme?.lowercased() == "discord-1576476045782028410" { return true }
         IosLinks.shared.open(url: url.absoluteString)
         return true

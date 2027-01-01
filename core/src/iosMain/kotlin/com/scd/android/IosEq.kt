@@ -1,5 +1,14 @@
 package com.scd.android
 
+import com.scd.nativecore.scd_dsp_create
+import com.scd.nativecore.scd_dsp_destroy
+import com.scd.nativecore.scd_dsp_is_bypassed
+import com.scd.nativecore.scd_dsp_process_interleaved_f32
+import com.scd.nativecore.scd_dsp_process_planar_f32
+import com.scd.nativecore.scd_dsp_reset
+import com.scd.nativecore.scd_dsp_set_eq
+import com.scd.nativecore.scd_dsp_set_fx
+import com.scd.nativecore.scd_dsp_set_gain
 import kotlinx.cinterop.*
 import platform.AVFoundation.*
 import platform.CoreFoundation.CFRelease
@@ -16,6 +25,11 @@ object IosEq {
     internal class TapState(val request: IosPitch?, val urn: String?) {
         val dsp = EqDsp()
         val fx = SoundFxDsp()
+        var nativeHandle: ULong = 0uL
+        var seenEq: EqParams? = null
+        var seenFx: SoundFxParams? = null
+        var seenStar: Boolean = false
+        var seenGain: Float = Float.NaN
         var sourceFailures = 0
         @kotlin.concurrent.Volatile
         var sourceError = 0
@@ -34,6 +48,18 @@ object IosEq {
         var nonInterleaved = false
         var channels = 2
         val channelPtrs = arrayOfNulls<CPointer<FloatVar>>(8)
+
+        fun releaseNative() {
+            val h = nativeHandle
+            if (h != 0uL) {
+                nativeHandle = 0uL
+                scd_dsp_destroy(h)
+            }
+            seenEq = null
+            seenFx = null
+            seenStar = false
+            seenGain = Float.NaN
+        }
     }
 
     internal fun attach(item: AVPlayerItem, state: TapState, onDone: (Boolean) -> Unit = {}) {
@@ -113,6 +139,7 @@ object IosEq {
 
     internal fun prepare(state: TapState, format: COpaquePointer) {
         state.ready = false
+        state.releaseNative()
         val rate = interpretCPointer<DoubleVar>(format.rawValue)!!.pointed.value
         if (!rate.isFinite() || rate < 8_000 || rate > 384_000) return
         if (u32(format, 8) != 0x6c70636du) return
@@ -124,9 +151,43 @@ object IosEq {
         state.step = (50.0 / rate).toFloat()
         state.gain = 1f
         state.channels = channels.coerceIn(1, 8)
-        state.dsp.configure(rate.toInt().coerceAtLeast(8_000), state.channels)
-        state.fx.configure(rate.toInt().coerceAtLeast(8_000), state.channels)
+        val safeRate = rate.toInt().coerceAtLeast(8_000)
+        state.dsp.configure(safeRate, state.channels)
+        state.fx.configure(safeRate, state.channels)
+        if (state.float32 && channels in 1..8) {
+            state.nativeHandle = scd_dsp_create(safeRate.toUInt(), state.channels.toUShort())
+        }
         state.ready = state.float32 && channels in 1..8
+    }
+
+    private fun syncNative(state: TapState, target: Float) {
+        val handle = state.nativeHandle
+        val eq = EqLive.params
+        if (eq !== state.seenEq) {
+            state.seenEq = eq
+            eq.gains.usePinned {
+                val en: UByte = if (eq.enabled) 1u else 0u
+                val hp: UByte = 1u
+                scd_dsp_set_eq(handle, en, it.addressOf(0), hp, eq.preamp)
+            }
+        }
+        val fx = SoundFxLive.params
+        val star = Prefs.star
+        if (fx != state.seenFx || star != state.seenStar) {
+            state.seenFx = fx
+            state.seenStar = star
+            val prem: UByte = if (star) 1u else 0u
+            val ed: UByte = if (fx.eightD) 1u else 0u
+            if (fx.enabled) {
+                scd_dsp_set_fx(handle, prem, fx.reverb, fx.room, fx.warmth, ed, fx.eightDHz, fx.bassDb)
+            } else {
+                scd_dsp_set_fx(handle, prem, 0f, fx.room, fx.warmth, 0u, fx.eightDHz, 0f)
+            }
+        }
+        if (target != state.seenGain) {
+            state.seenGain = target
+            scd_dsp_set_gain(handle, target)
+        }
     }
 
     internal fun process(state: TapState, list: COpaquePointer, frames: Int) {
@@ -141,6 +202,31 @@ object IosEq {
         fun data(index: Int): CPointer<FloatVar>? =
             interpretCPointer<COpaquePointerVar>(list.rawValue + 8L + index * 16L + 8L)!!.pointed.value?.reinterpret()
         val target = if (EqLive.normalizeVolume) (AudioProfiles.get(state.urn)?.gain ?: state.trackGain) else 1f
+        val handle = state.nativeHandle
+        if (handle != 0uL) {
+            syncNative(state, target)
+            if (scd_dsp_is_bypassed(handle) != 0u.toUByte()) return
+            if (state.nonInterleaved) {
+                val ch = state.channels
+                if (buffers < ch) return
+                for (c in 0 until ch) {
+                    if (!fits(c, 1)) return
+                    state.channelPtrs[c] = data(c) ?: return
+                }
+                val rc = memScoped {
+                    val planes = allocArray<CPointerVar<FloatVar>>(ch)
+                    for (c in 0 until ch) planes[c] = state.channelPtrs[c]
+                    scd_dsp_process_planar_f32(handle, planes, frames.toUInt(), ch.toUShort())
+                }
+                if (rc == 0) return
+            } else {
+                val ch = state.channels
+                if (!fits(0, ch)) return
+                val p = data(0) ?: return
+                val rc = scd_dsp_process_interleaved_f32(handle, p, frames.toUInt(), ch.toUShort())
+                if (rc == 0) return
+            }
+        }
         val dsp = state.dsp
         val fx = state.fx
         if (target == 1f && state.gain == 1f && dsp.bypassBuffer() && fx.bypassBuffer()) return
@@ -248,7 +334,6 @@ object IosEq {
     }
 }
 
-
 @OptIn(ExperimentalForeignApi::class)
 private fun tapInit(tap: COpaquePointer?, clientInfo: COpaquePointer?, storageOut: COpaquePointer?) {
     storageOut?.reinterpret<COpaquePointerVar>()?.pointed?.value = clientInfo
@@ -259,6 +344,7 @@ private fun tapFinalize(tap: COpaquePointer?) {
     runCatching {
         val storage = tap?.let { MTAudioProcessingTapGetStorage(it.reinterpret()) } ?: return
         val ref = storage.asStableRef<IosEq.TapState>()
+        ref.get().releaseNative()
         ref.get().pitch?.dispose()
         ref.dispose()
     }
@@ -287,6 +373,7 @@ private fun tapUnprepare(tap: COpaquePointer?) {
     runCatching {
         IosEq.stateOf(tap)?.let {
             it.ready = false
+            it.releaseNative()
             it.pitch?.dispose()
             it.pitch = null
         }
@@ -307,6 +394,7 @@ private fun tapProcess(
     flagsOut?.reinterpret<UIntVar>()?.pointed?.value = 0u
     val state = IosEq.stateOf(tap)
     if ((flags and kMTAudioProcessingTapFlag_StartOfStream) != 0u) {
+        if (state != null && state.nativeHandle != 0uL) scd_dsp_reset(state.nativeHandle)
         state?.dsp?.reset()
         state?.fx?.reset()
     }
@@ -340,6 +428,13 @@ private fun tapProcess(
             IosEq.process(state, bufferList, frames)
         }
     }.onFailure {
-        runCatching { IosEq.stateOf(tap)?.let { state -> state.ready = false; state.dsp.reset(); state.fx.reset() } }
+        runCatching {
+            IosEq.stateOf(tap)?.let { state ->
+                state.ready = false
+                state.releaseNative()
+                state.dsp.reset()
+                state.fx.reset()
+            }
+        }
     }
 }

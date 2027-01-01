@@ -54,6 +54,46 @@ object IosFiles {
         vc.presentViewController(picker, animated = true, completion = null)
     }
 
+    fun pickAudioFile(onPicked: (path: String, name: String) -> Unit) {
+        val vc = presenter() ?: return
+        val types = listOf(
+            "public.audio",
+            "public.mp3",
+            "public.mpeg-4-audio",
+            "com.apple.m4a-audio",
+            "org.xiph.flac",
+            "com.microsoft.waveform-audio",
+            "public.aiff-audio",
+        )
+        val picker = UIDocumentPickerViewController(documentTypes = types, inMode = UIDocumentPickerMode.UIDocumentPickerModeImport)
+        val d = PickerDelegate(
+            onUrl = { url ->
+                delegate = null
+                val name = url.lastPathComponent ?: "audio.mp3"
+                AppScope.scope.launch(kotlinx.coroutines.Dispatchers.Main) {
+                    val tempPath = withContext(IoDispatcher) {
+                        val scoped = url.startAccessingSecurityScopedResource()
+                        try {
+                            val src = url.path ?: return@withContext null
+                            val dst = NSTemporaryDirectory() + "local_${nowMillis()}_" + name.replace(Regex("[^A-Za-z0-9._-]"), "_")
+                            val fm = platform.Foundation.NSFileManager.defaultManager
+                            fm.removeItemAtPath(dst, null)
+                            if (fm.copyItemAtPath(src, dst, null)) dst else null
+                        } finally {
+                            if (scoped) url.stopAccessingSecurityScopedResource()
+                        }
+                    }
+                    if (tempPath != null) onPicked(tempPath, name)
+                    else Toasts.show(Strings.get("local_audio_failed"))
+                }
+            },
+            onCancel = { delegate = null },
+        )
+        delegate = d
+        picker.delegate = d
+        vc.presentViewController(picker, animated = true, completion = null)
+    }
+
     fun share(name: String, bytes: ByteArray) {
         val path = NSTemporaryDirectory() + name
         Fs.writeAtomic(path, bytes)

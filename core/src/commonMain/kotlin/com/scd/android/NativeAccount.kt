@@ -108,6 +108,20 @@ object NativeAccountState {
         private set
     var authPhase by mutableStateOf(ProviderAuthPhase.Idle)
         private set
+
+    fun applyEdit(result: ProfileEditResult) {
+        result.username?.takeIf { it.isNotBlank() }?.let { Prefs.saveUsername(it) }
+        result.avatarUrl?.takeIf { it.isNotBlank() }?.let { Prefs.saveAvatar(it) }
+        val cur = account
+        if (cur != null) {
+            account = cur.copy(
+                username = result.username?.takeIf { it.isNotBlank() } ?: cur.username,
+                handle = result.handle?.takeIf { it.isNotBlank() } ?: cur.handle,
+                avatarUrl = result.avatarUrl?.takeIf { it.isNotBlank() } ?: cur.avatarUrl,
+                bannerUrl = result.bannerUrl?.takeIf { it.isNotBlank() } ?: cur.bannerUrl,
+            )
+        }
+    }
     var authProvider by mutableStateOf<String?>(null)
         private set
     var authUrl by mutableStateOf<String?>(null)

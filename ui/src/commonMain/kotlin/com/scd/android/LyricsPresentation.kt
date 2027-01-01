@@ -21,9 +21,11 @@ internal fun rememberLyricPositionState(controller: QueuePlayer): State<Long> {
     val rate = Prefs.playbackRate
     val mode = Prefs.lyricsHighlight
     val smooth = Prefs.effectiveAmbientLoops()
+    val liveTrack = mode == "letter" || mode == "word"
+    val stepMs = if (mode == "letter") FRAME_STEP_MS else 60L
     val pos = remember(urn) { mutableLongStateOf(controller.positionMs.coerceAtLeast(0L)) }
     LaunchedEffect(playing, urn, rate, mode, smooth, controller) {
-        if (!playing || mode != "letter" || !smooth) {
+        if (!playing || !liveTrack) {
             pos.longValue = controller.positionMs.coerceAtLeast(0L)
             return@LaunchedEffect
         }
@@ -31,7 +33,7 @@ internal fun rememberLyricPositionState(controller: QueuePlayer): State<Long> {
         var anchorNanos = monoNanos()
         var ticks = 0
         while (true) {
-            kotlinx.coroutines.delay(FRAME_STEP_MS)
+            kotlinx.coroutines.delay(stepMs)
             val now = monoNanos()
             val projected = anchorPos + (((now - anchorNanos) / 1_000_000.0) * rate).toLong()
             if ((++ticks and 7) == 0) {
@@ -49,7 +51,7 @@ internal fun rememberLyricPositionState(controller: QueuePlayer): State<Long> {
         }
     }
     val fallback = remember { derivedStateOf { NowPlaying.position } }
-    return if (mode == "letter" && smooth) pos else fallback
+    return if (liveTrack) pos else fallback
 }
 
 @Composable
@@ -84,12 +86,12 @@ internal fun lyricText(
                     break
                 }
                 if (eased < 0.999f) {
-                    addStyle(SpanStyle(color = color.copy(alpha = 0.34f + 0.66f * eased)), i, i + 1)
+                    addStyle(SpanStyle(color = color.copy(alpha = 0.30f + 0.70f * eased)), i, i + 1)
                 }
                 animated++
             }
             if (firstUnlit >= 0) {
-                addStyle(SpanStyle(color = color.copy(alpha = 0.34f)), firstUnlit, raw.length)
+                addStyle(SpanStyle(color = color.copy(alpha = 0.30f)), firstUnlit, raw.length)
             }
         }
     }
@@ -97,7 +99,7 @@ internal fun lyricText(
     val end = line.highlightEnd(positionMs - offset, next ?: NowPlaying.duration, starts)
     return buildAnnotatedString {
         append(raw)
-        if (end < length) addStyle(SpanStyle(color = color.copy(alpha = .48f)), end, length)
+        if (end < length) addStyle(SpanStyle(color = color.copy(alpha = 0.38f)), end, length)
     }
 }
 

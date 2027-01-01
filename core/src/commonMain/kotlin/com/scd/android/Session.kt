@@ -152,27 +152,34 @@ object Startup {
     private var job: kotlinx.coroutines.Job? = null
     @Volatile
     private var done = false
+    @Volatile
+    private var onlineDone = false
 
     fun reset() {
         job?.cancel()
         job = null
         done = false
+        onlineDone = false
     }
 
     fun run(context: PlatformContext) {
-        if (done) return
-        done = true
-        HistoryOutbox.kick()
-        WaveState.restore()
-        Tiles.restore()
         val app = context
+        if (!done) {
+            done = true
+            HistoryOutbox.kick()
+            WaveState.restore()
+            Tiles.restore()
+            AppScope.scope.launch {
+                launch { Dislikes.seed() }
+                launch { BlockedArtists.refresh() }
+            }
+        }
+        if (onlineDone || Prefs.offline) return
+        onlineDone = true
         job = AppScope.scope.launch {
-            launch { Dislikes.seed() }
-            launch { BlockedArtists.refresh() }
             launch { Auras.loadMine() }
             launch { NickStyles.loadMine() }
             launch { UserTags.loadMine() }
-            if (Prefs.offline) return@launch
             launch { runCatching { Api.subscription() }.onSuccess { Prefs.saveStar(it.premium) } }
             launch { runCatching { PartnerRefFlow.flushPending() } }
             launch {
@@ -289,6 +296,7 @@ object Health {
                     Prefs.setOfflineAuto(false)
                     Logs.add("net", "relay $node reachable → online")
                     runCatching { onAutoOffline(false) }
+                    Startup.run(context)
                     PlaylistPrefetch.run()
                 }
             }

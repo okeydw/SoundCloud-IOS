@@ -89,7 +89,7 @@ fun SearchScreenGlass() {
     val q = Search.query
     val showResults = Search.searched || Search.loading || Search.error != null
     val hasSuggestions = Search.suggestions.isNotEmpty() || Search.userSuggestions.isNotEmpty() || Search.playlistSuggestions.isNotEmpty()
-    val breathing = LocalFx.current.mode == FxMode.Max && q.isBlank() && !nav.player
+    val breathing = LocalFx.current.idle && LocalFx.current.drift && q.isBlank() && !nav.player
     val time = rememberAmbientTime(breathing)
     val saved = Downloads.downloaded
     val tiles = if (offline) remember(saved) { Downloads.tracks() } else Tiles.items

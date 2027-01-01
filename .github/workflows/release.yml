@@ -69,7 +69,8 @@ jobs:
           TAG_VERSION="${RAW_TAG#v}"
           BASE_VERSION="${TAG_VERSION%%-*}"
           APP_VERSION="$(grep -m1 'val appVersionName' app/build.gradle.kts | sed -E 's/.*"(.*)".*/\1/')"
-          if [ "$APP_VERSION" != "$BASE_VERSION" ]; then
+          APP_BASE="${APP_VERSION%%-*}"
+          if [ "$APP_BASE" != "$BASE_VERSION" ]; then
             echo "::error::Tag $RAW_TAG (base $BASE_VERSION) does not match versionName $APP_VERSION"
             exit 1
           fi

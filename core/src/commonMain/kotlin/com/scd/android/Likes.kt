@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 
 object Likes {
     private var sp: KvStore? = null
@@ -72,14 +73,18 @@ object Likes {
 
     private val lock = Any()
     private val syncGate = kotlinx.coroutines.sync.Mutex()
+    private val superGate = kotlinx.coroutines.sync.Mutex()
     private val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
     private val serializer = kotlinx.serialization.builtins.ListSerializer(Change.serializer())
     private var changes by mutableStateOf(emptyMap<String, Change>())
     private var version = 0
 
     private fun persist() {
-        sp?.edit()?.putStringSet("urns", urns)
-            ?.putString("changes", json.encodeToString(serializer, changes.values.toList()))?.apply()
+        sp?.edit()
+            ?.putStringSet("urns", urns)
+            ?.putStringSet("superlikes", superlikes)
+            ?.putString("changes", json.encodeToString(serializer, changes.values.toList()))
+            ?.apply()
     }
 
     fun visible(tracks: List<Track>): List<Track> {
@@ -123,7 +128,43 @@ object Likes {
         Unit
     }
 
-    fun isLiked(urn: String) = urn in urns
+    fun isLiked(urn: String) = urn in urns || isSuperliked(urn)
+
+    suspend fun setSuperlike(track: Track, enabled: Boolean): Boolean {
+        val sid = Api.sessionId ?: return false
+        if (track.external || Prefs.offline) return false
+        return superGate.withLock {
+            syncGate.withLock mutation@{
+                if (sid != Api.sessionId) return@mutation false
+                val previous = locked(lock) { changes[track.urn] }
+                val active = Api.setSuperlike(track.urn, enabled, sid)
+                var newlyLiked = false
+                val sessionChanged = locked(lock) {
+                    if (sid != Api.sessionId) true else {
+                        val current = changes[track.urn]
+                        val keepLike = active || isSuperliked(track.urn)
+                        if (keepLike && current === previous) {
+                            newlyLiked = active && !isLiked(track.urn)
+                            if (newlyLiked) saveChronology(chronology.withNewLike(track.urn))
+                            changes = changes + (track.urn to Change(track, liked = true, sent = true))
+                            urns = urns + track.urn
+                            version++
+                        }
+                        superlikes = if (active) superlikes + track.urn else superlikes - track.urn
+                        persist()
+                        false
+                    }
+                }
+                if (sessionChanged) return@mutation false
+                if (newlyLiked) {
+                    WaveFeedback.positive(track.urn)
+                    onLiked(track)
+                    if (Dislikes.isDisliked(track.urn)) Dislikes.clear(track.urn)
+                }
+                active == enabled
+            }
+        }.also { sync() }
+    }
 
     private fun change(track: Track, liked: Boolean) {
         version++
@@ -184,6 +225,7 @@ object Likes {
                     locked(lock) {
                         if (sid == Api.sessionId && changes[edit.track.urn] === edit) {
                             changes = changes + (edit.track.urn to edit.copy(sent = true))
+                            if (!edit.liked) superlikes = superlikes - edit.track.urn
                             version++
                             persist()
                         }

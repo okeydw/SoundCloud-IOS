@@ -2,3 +2,16 @@
 "widget_desc" = "Текущий трек и управление";
 "widget_idle" = "Ничего не играет";
 "widget_open" = "Нажмите, чтобы открыть SoundCloud";
+"widget_wave_name" = "Моя волна";
+"widget_wave_desc" = "Запуск волны в одно нажатие";
+"widget_wave_sub" = "Нажмите для запуска";
+"widget_shazam_name" = "Распознать";
+"widget_shazam_desc" = "Определить трек вокруг";
+"widget_playlist_name" = "Плейлист";
+"widget_playlist_desc" = "Быстрый доступ к закреплённому плейлисту";
+"widget_playlist_empty" = "Плейлистов пока нет";
+"widget_tracks_fmt" = "%d трек.";
+"widget_soundprint_name" = "Звуковой отпечаток";
+"widget_soundprint_desc" = "Ваши главные жанры и энергия";
+"widget_soundprint_empty" = "Слушайте треки, чтобы собрать отпечаток";
+"widget_soundprint_energy" = "Энергия";

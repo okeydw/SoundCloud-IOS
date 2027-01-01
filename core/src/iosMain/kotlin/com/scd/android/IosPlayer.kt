@@ -350,6 +350,7 @@ class IosPlayer : QueuePlayer {
         waitingSince = null
         overlapPlayer?.pause()
         av.pause()
+        saveResumption()
         notifyChanged()
     }
 
@@ -475,12 +476,36 @@ class IosPlayer : QueuePlayer {
     private fun buildSnapshot(): String =
         "$isPlaying|$avIsPlaying|${pendingReplay != null}|$cur|${tracks.size}|$hasFailed|$loading|$ready|${durationMs > 0}"
 
+    private var lastResumptionSave = 0L
+
+    fun saveResumption(force: Boolean = true) {
+        if (tracks.isEmpty()) return
+        val now = nowMillis()
+        if (!force && now - lastResumptionSave < 10_000L) return
+        lastResumptionSave = now
+        val urn = currentUrn ?: return
+        PlaybackResumption.save(tracks.toList(), cur, urn, positionMs)
+    }
+
+    fun restoreResumption() {
+        if (tracks.isNotEmpty()) return
+        val snap = PlaybackResumption.load() ?: return
+        tracks.clear()
+        tracks.addAll(snap.tracks)
+        cur = snap.index.coerceIn(0, tracks.lastIndex)
+        pendingPos = snap.positionMs
+        rebuildOrder()
+        evUrn = currentUrn
+        notifyChanged()
+    }
+
     private fun notifyChanged() {
         val avPlayingChanged = avIsPlaying != lastAvPlaying
         lastAvPlaying = avIsPlaying
         lastSnapshot = buildSnapshot()
         Prefs.activateTrackEq(currentUrn)
         NowPlaying.sync(this)
+        if (tracks.isNotEmpty()) saveResumption(force = avPlayingChanged)
         listeners.toList().forEach { runCatching { it.onChanged() } }
         updateNowPlaying(immediate = avPlayingChanged)
     }
@@ -956,6 +981,7 @@ class IosPlayer : QueuePlayer {
         wantPlay = false
         av.pause()
         Logs.add("player", detail)
+        Toasts.show(Strings.get("link_failed"))
         notifyChanged()
     }
 
@@ -1001,6 +1027,7 @@ class IosPlayer : QueuePlayer {
         if (pendingReplay != null) return
         val endedAt = activeItem?.let { CMTimeGetSeconds(it.currentTime()) } ?: 0.0
         if (streamed && isShortStream((endedAt * 1000).toLong())) {
+            currentUrn?.let(StreamFiles::markStorageShort)
             onItemError("short network preview")
             return
         }
@@ -1228,6 +1255,7 @@ class IosPlayer : QueuePlayer {
                     val length = CMTimeGetSeconds(item.duration)
                     if (length.isFinite() && length > 0) {
                         if (isShortStream((length * 1000).toLong())) {
+                            currentUrn?.let(StreamFiles::markStorageShort)
                             onItemError("short network preview")
                             continue
                         }

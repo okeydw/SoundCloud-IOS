@@ -311,6 +311,7 @@ actual object Downloads {
                 YouTubePictures.remove(u)
                 if (!Likes.isLiked(u)) {
                     Fs.delete(artFile(u))
+                    deleteVersionedArt(u)
                     invalidateArtCache(u)
                 }
                 qualityStore.edit().remove(u).apply()
@@ -321,14 +322,99 @@ actual object Downloads {
         downloaded = downloaded - urns.toSet()
     }
 
+    private fun deleteVersionedArt(urn: String) {
+        val prefix = "${base(urn)}_art_"
+        Fs.list(dir)
+            .filter { it.substringAfterLast('/').startsWith(prefix) && it.endsWith(".jpg") }
+            .forEach { Fs.delete(it) }
+    }
+
+    private fun latestVersionedArt(urn: String): String? {
+        val prefix = "${base(urn)}_art_"
+        return Fs.list(dir)
+            .filter { it.substringAfterLast('/').startsWith(prefix) && it.endsWith(".jpg") }
+            .maxOrNull()
+    }
+
     actual fun artPath(urn: String): String? {
         locked(lock) { artPathCache[urn] }?.let { return it.ifEmpty { null } }
-        val found = artFile(urn).takeIf { Fs.exists(it) } ?: (StreamFiles.visualDirectory(urn) + "/cover.jpg").takeIf { Fs.exists(it) }
+        val found = (if (LocalAudio.isLocal(urn)) latestVersionedArt(urn) else null)
+            ?: artFile(urn).takeIf { Fs.exists(it) }
+            ?: (StreamFiles.visualDirectory(urn) + "/cover.jpg").takeIf { Fs.exists(it) }
         locked(lock) {
             if (artPathCache.size > 6000) artPathCache.clear()
             artPathCache[urn] = found ?: ""
         }
         return found
+    }
+
+    @OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
+    suspend fun importLocal(sourcePath: String, fileName: String): Track? = mutex.withLock {
+        withContext(IoDispatcher) {
+            val fm = platform.Foundation.NSFileManager.defaultManager
+            if (!fm.fileExistsAtPath(sourcePath)) return@withContext null
+            val meta = readLocalAudioMeta(sourcePath)
+            val ext = fileName.substringAfterLast('.', "").lowercase()
+                .takeIf { it in exts } ?: "mp3"
+            val title = meta.title.ifBlank { fileName.substringBeforeLast('.').ifBlank { "Audio" } }
+            val artist = meta.artist.ifBlank { "Local" }
+            val size = StreamFiles.sizeOf(sourcePath)
+            val urn = LocalAudio.urnFor("$fileName|$size|${meta.durationMs}")
+            locked(lock) { index[urn] }?.let { existing ->
+                if (localPath(urn) != null) return@withContext existing
+            }
+            Fs.mkdirs(dir)
+            val target = "$dir/${base(urn)}.$ext"
+            exts.map { "$dir/${base(urn)}.$it" }.filter { it != target }.forEach { Fs.delete(it) }
+            Fs.delete(target)
+            val copied = fm.copyItemAtPath(sourcePath, target, null)
+            if (!copied) return@withContext null
+            val cover = meta.artwork?.let(::compressLocalCover)
+            if (cover != null && cover.isNotEmpty()) {
+                deleteVersionedArt(urn)
+                Fs.delete(artFile(urn))
+                Fs.writeAtomic("$dir/${base(urn)}_art_${nowMillis()}.jpg", cover)
+                invalidateArtCache(urn)
+            }
+            val track = Track(
+                urn = urn,
+                title = title,
+                duration = meta.durationMs.coerceAtLeast(0L),
+                user = TrackUser(username = artist),
+            )
+            locked(lock) {
+                index[urn] = track
+                validated[urn] = track.duration
+                revisions[urn] = (revisions[urn] ?: 0) + 1
+            }
+            downloaded = downloaded + urn
+            save()
+            track
+        }
+    }
+
+    suspend fun updateTrackMetadata(urn: String, title: String, artist: String, artBytes: ByteArray?): Track? = mutex.withLock {
+        withContext(IoDispatcher) {
+            val current = locked(lock) { index[urn] } ?: return@withContext null
+            if (artBytes != null && artBytes.isNotEmpty()) {
+                val compressed = compressLocalCover(artBytes) ?: artBytes
+                deleteVersionedArt(urn)
+                Fs.delete(artFile(urn))
+                Fs.writeAtomic("$dir/${base(urn)}_art_${nowMillis()}.jpg", compressed)
+                invalidateArtCache(urn)
+            }
+            val updated = current.copy(
+                title = title.trim().ifBlank { current.title },
+                user = (current.user ?: TrackUser()).copy(username = artist.trim().ifBlank { current.displayArtist }),
+            )
+            locked(lock) {
+                index[urn] = updated
+                revisions[urn] = (revisions[urn] ?: 0) + 1
+            }
+            save()
+            withContext(kotlinx.coroutines.Dispatchers.Main) { LocalAudio.metadataVersion++ }
+            updated
+        }
     }
 
     actual fun localPath(urn: String): String? = if (isDownloaded(urn)) audioPath(urn).takeIf { Fs.exists(it) } else null
@@ -339,6 +425,7 @@ actual object Downloads {
     }
 
     suspend fun playablePath(track: Track, forceCheck: Boolean = false, allowNetworkRepair: Boolean = true, onRepair: () -> Unit = {}): String? {
+        if (LocalAudio.isLocal(track.urn)) return localPath(track.urn)
         if (forceCheck && (track.urn == NowPlaying.urn || track.urn in inProgress)) return null
         if (!forceCheck) readyLocal(track)?.let { return it }
         if (!isDownloaded(track.urn)) return null
